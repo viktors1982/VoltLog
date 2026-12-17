@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BenchmarkComparison
 import com.voltlog.battery.domain.BenchmarkWinner
 import com.voltlog.battery.domain.ChargerBenchmarkEngine
@@ -71,11 +72,7 @@ import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.plugTypeLabel
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
@@ -86,6 +83,7 @@ fun ChargerBenchmarkSheet(
     viewModel: ChargerBenchmarkViewModel,
     onDismiss: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -163,7 +161,7 @@ fun ChargerBenchmarkSheet(
                         Icon(
                             imageVector = Icons.Rounded.Bolt,
                             contentDescription = null,
-                            tint = ChargingGreen
+                            tint = semantic.charging
                         )
                         Text(
                             text = stringResource(R.string.benchmark_title),
@@ -178,14 +176,14 @@ fun ChargerBenchmarkSheet(
                     if (showSavedBanner) {
                         StatusPillBadge(
                             text = stringResource(R.string.benchmark_saved_msg),
-                            color = ChargingGreen
+                            color = semantic.charging
                         )
                     }
                     val exportMsg = exportStatusMessage
                     if (exportMsg != null) {
                         StatusPillBadge(
                             text = exportMsg,
-                            color = TempAmber
+                            color = semantic.tempAmber
                         )
                     }
                 }
@@ -197,7 +195,7 @@ fun ChargerBenchmarkSheet(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = TempAmber.copy(alpha = 0.14f)
+                            containerColor = semantic.tempAmber.copy(alpha = 0.14f)
                         )
                     ) {
                         Row(
@@ -210,7 +208,7 @@ fun ChargerBenchmarkSheet(
                             Icon(
                                 imageVector = Icons.Rounded.Warning,
                                 contentDescription = null,
-                                tint = TempAmber,
+                                tint = semantic.tempAmber,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
@@ -295,7 +293,7 @@ fun ChargerBenchmarkSheet(
                                     run.targetDurationSeconds
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = ChargingGreen
+                                color = semantic.charging
                             )
                             LinearProgressIndicator(
                                 progress = { progress },
@@ -303,14 +301,14 @@ fun ChargerBenchmarkSheet(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
-                                color = ChargingGreen
+                                color = semantic.charging
                             )
                             val preview = run.livePreview
                             if (preview != null) {
                                 KeyValueRow(
                                     label = stringResource(R.string.label_avg_power),
                                     value = "${FormatUtils.formatAbsWatts(preview.avgPowerW)} (${stringResource(R.string.label_max_short)} ${FormatUtils.formatAbsWatts(preview.peakPowerW)})",
-                                    valueColor = ChargingGreen
+                                    valueColor = semantic.charging
                                 )
                                 KeyValueRow(
                                     label = stringResource(R.string.label_avg_current),
@@ -322,7 +320,7 @@ fun ChargerBenchmarkSheet(
                                 )
                                 KeyValueRow(
                                     label = stringResource(R.string.benchmark_temp_delta),
-                                    value = FormatUtils.formatSignedTempDelta(preview.tempDeltaC)
+                                    value = FormatUtils.formatSignedTempDelta(preview.tempDeltaC, state.temperatureUnit)
                                 )
                             }
                             Row(
@@ -380,6 +378,7 @@ fun ChargerBenchmarkSheet(
                 item {
                     BenchmarkComparisonCard(
                         comparison = activeComparison,
+                        temperatureUnit = state.temperatureUnit,
                         onClear = { viewModel.clearCompareSelection() }
                     )
                 }
@@ -422,6 +421,7 @@ fun ChargerBenchmarkSheet(
                             .toFloat()
                             .coerceIn(0.05f, 1f),
                         compareSlotIndex = slotIdx,
+                        temperatureUnit = state.temperatureUnit,
                         onToggleCompare = { viewModel.toggleCompareSelection(benchmark.id) },
                         onDelete = { viewModel.deleteBenchmark(benchmark.id) }
                     )
@@ -434,8 +434,10 @@ fun ChargerBenchmarkSheet(
 @Composable
 private fun BenchmarkComparisonCard(
     comparison: BenchmarkComparison,
+    temperatureUnit: TemperatureUnit,
     onClear: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val winnerText = when (comparison.winner) {
         BenchmarkWinner.A -> {
             val adv = comparison.winnerPowerAdvantagePercent
@@ -460,7 +462,7 @@ private fun BenchmarkComparisonCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = ChargingGreen.copy(alpha = 0.12f)
+            containerColor = semantic.charging.copy(alpha = 0.12f)
         )
     ) {
         Column(
@@ -475,13 +477,14 @@ private fun BenchmarkComparisonCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
                         contentDescription = null,
-                        tint = ChargingGreen,
+                        tint = semantic.charging,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
@@ -497,7 +500,7 @@ private fun BenchmarkComparisonCard(
 
             StatusPillBadge(
                 text = "$winnerText • ${comparison.gradeA.badge} vs ${comparison.gradeB.badge}",
-                color = ChargingGreen
+                color = semantic.charging
             )
 
             Text(
@@ -509,7 +512,7 @@ private fun BenchmarkComparisonCard(
             KeyValueRow(
                 label = stringResource(R.string.benchmark_delta_power),
                 value = FormatUtils.formatSignedWatts(comparison.avgPowerDeltaW),
-                valueColor = if (comparison.avgPowerDeltaW >= 0.0) ChargingGreen else DischargingCoral
+                valueColor = if (comparison.avgPowerDeltaW >= 0.0) semantic.charging else semantic.discharging
             )
             KeyValueRow(
                 label = stringResource(R.string.benchmark_delta_current),
@@ -519,12 +522,12 @@ private fun BenchmarkComparisonCard(
             KeyValueRow(
                 label = stringResource(R.string.benchmark_delta_stability),
                 value = String.format(Locale.getDefault(), "%s%.1f%%", stabSign, comparison.stabilityDeltaPercent),
-                valueColor = if (comparison.stabilityDeltaPercent >= 0.0) ChargingGreen else TempAmber
+                valueColor = if (comparison.stabilityDeltaPercent >= 0.0) semantic.charging else semantic.tempAmber
             )
             KeyValueRow(
                 label = stringResource(R.string.benchmark_delta_temp),
-                value = FormatUtils.formatSignedTempDelta(comparison.tempDeltaDiffC),
-                valueColor = if (abs(comparison.tempDeltaDiffC) < 0.2 || comparison.tempDeltaDiffC <= 0.0) ChargingGreen else TempHotRed
+                value = FormatUtils.formatSignedTempDelta(comparison.tempDeltaDiffC, temperatureUnit),
+                valueColor = if (abs(comparison.tempDeltaDiffC) < 0.2 || comparison.tempDeltaDiffC <= 0.0) semantic.charging else semantic.tempHotRed
             )
         }
     }
@@ -535,11 +538,13 @@ private fun BenchmarkResultCard(
     benchmark: ChargerBenchmarkEntity,
     relativePowerFraction: Float,
     compareSlotIndex: Int,
+    temperatureUnit: TemperatureUnit,
     onToggleCompare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val grade = remember(benchmark) { ChargerBenchmarkEngine.computeGrade(benchmark) }
-    val gradeColor = FormatUtils.benchmarkGradeColor(grade)
+    val gradeColor = FormatUtils.benchmarkGradeColor(grade, semantic)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -587,7 +592,7 @@ private fun BenchmarkResultCard(
                 }
                 StatusPillBadge(
                     text = plugTypeLabel(benchmark.plugType),
-                    color = FullTeal
+                    color = semantic.full
                 )
                 IconButton(onClick = onDelete) {
                     Icon(
@@ -628,14 +633,14 @@ private fun BenchmarkResultCard(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = ChargingGreen,
+                color = semantic.charging,
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
             )
 
             KeyValueRow(
                 label = stringResource(R.string.label_avg_power),
                 value = "${FormatUtils.formatAbsWatts(benchmark.avgPowerW)} (${stringResource(R.string.label_max_short)} ${FormatUtils.formatAbsWatts(benchmark.peakPowerW)})",
-                valueColor = ChargingGreen
+                valueColor = semantic.charging
             )
             KeyValueRow(
                 label = stringResource(R.string.label_avg_current),
@@ -648,12 +653,12 @@ private fun BenchmarkResultCard(
             KeyValueRow(
                 label = stringResource(R.string.benchmark_stability),
                 value = FormatUtils.formatPercent(benchmark.stabilityPercent),
-                valueColor = if (benchmark.stabilityPercent >= 85.0) ChargingGreen else TempAmber
+                valueColor = if (benchmark.stabilityPercent >= 85.0) semantic.charging else semantic.tempAmber
             )
             KeyValueRow(
                 label = stringResource(R.string.benchmark_temp_delta),
-                value = "${FormatUtils.formatSignedTempDelta(benchmark.tempDeltaC)} (${FormatUtils.formatTempC(benchmark.endTempC)})",
-                valueColor = if (benchmark.endTempC >= 40.0 || benchmark.tempDeltaC >= 4.0) TempHotRed else MaterialTheme.colorScheme.onSurface
+                value = "${FormatUtils.formatSignedTempDelta(benchmark.tempDeltaC, temperatureUnit)} (${FormatUtils.formatTemp(benchmark.endTempC, temperatureUnit)})",
+                valueColor = if (benchmark.endTempC >= 40.0 || benchmark.tempDeltaC >= 4.0) semantic.tempHotRed else MaterialTheme.colorScheme.onSurface
             )
         }
     }

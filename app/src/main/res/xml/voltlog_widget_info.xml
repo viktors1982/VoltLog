@@ -7,6 +7,7 @@
     android:maxResizeWidth="420dp"
     android:minHeight="48dp"
     android:minWidth="110dp"
+    android:previewLayout="@layout/widget_preview_voltlog"
     android:resizeMode="horizontal|vertical"
     android:targetCellHeight="1"
     android:targetCellWidth="2"

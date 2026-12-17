@@ -22,7 +22,9 @@ import android.widget.TextView
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.ui.components.FormatUtils
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -52,6 +54,7 @@ class FloatingHudOverlay(
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var currentPassThrough: Boolean = false
+    private var currentTempUnit: TemperatureUnit = TemperatureUnit.CELSIUS
     private var currentX: Int = 24
     private var currentY: Int = 140
     private var lastReading: LiveBatteryReading? = null
@@ -61,7 +64,8 @@ class FloatingHudOverlay(
         passThrough: Boolean,
         posX: Int,
         posY: Int,
-        reading: LiveBatteryReading?
+        reading: LiveBatteryReading?,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
     ) {
         mainHandler.post {
             if (!enabled || !canDrawOverlays(context)) {
@@ -73,6 +77,7 @@ class FloatingHudOverlay(
                 return@post
             }
             lastReading = reading ?: lastReading
+            currentTempUnit = temperatureUnit
             currentX = posX
             currentY = posY
 
@@ -338,7 +343,7 @@ class FloatingHudOverlay(
             text.text = context.getString(R.string.app_name)
             return
         }
-        text.text = formatHudText(reading)
+        text.text = formatHudText(reading, currentTempUnit)
         val dotColor = when {
             reading.thermalState.isThrottling || reading.temperatureC >= 41.0 -> COLOR_RED
             reading.thermalState.isElevated || reading.temperatureC >= 37.5 -> COLOR_AMBER
@@ -413,7 +418,10 @@ class FloatingHudOverlay(
             return x.coerceIn(0, maxX) to y.coerceIn(minY, maxY)
         }
 
-        internal fun formatHudText(reading: LiveBatteryReading): String {
+        internal fun formatHudText(
+            reading: LiveBatteryReading,
+            temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+        ): String {
             val powerPart = reading.powerW?.takeIf(Double::isFinite)?.let { w ->
                 val clean = if (abs(w) < 0.05) 0.0 else w
                 val sign = if (clean > 0.0) "+" else ""
@@ -424,7 +432,11 @@ class FloatingHudOverlay(
                 "$sign${rounded}mA"
             }
 
-            val tempPart = String.format(Locale.US, "%.1f°C", reading.temperatureC)
+            val tempPart = FormatUtils.formatTempCompact(
+                tempC = reading.temperatureC,
+                unit = temperatureUnit,
+                locale = Locale.US
+            )
             val thermalSuffix = when (reading.thermalState) {
                 ThermalState.SEVERE -> " • THROT"
                 ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> " • CRIT"

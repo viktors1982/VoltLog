@@ -2,6 +2,7 @@ package com.voltlog.battery.data.prefs
 
 import android.content.Context
 import android.os.Build
+import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -15,6 +16,7 @@ import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.DetectedPolarity
 import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.AlertThresholds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,13 +49,17 @@ data class VoltLogSettings(
     val sotManualResetTimestampMs: Long = 0L,
     val sotManualResetLevelPercent: Int = -1,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val onboardingCompleted: Boolean = false,
     val liveChargingUpdatesEnabled: Boolean = true,
     val floatingHudEnabled: Boolean = false,
     val floatingHudPassThrough: Boolean = false,
     val floatingHudPosX: Int = 24,
     val floatingHudPosY: Int = 140,
-    val lastInterruptionTimestampMs: Long = 0L
+    val lastInterruptionTimestampMs: Long = 0L,
+    val batteryOptBannerDismissed: Boolean = false,
+    val firstLaunchTimestampMs: Long = 0L,
+    val reviewPromptDismissed: Boolean = false
 ) {
     fun toAlertThresholds(): AlertThresholds = AlertThresholds(
         chargeAlarmEnabled = chargeAlarmEnabled,
@@ -69,8 +75,9 @@ data class VoltLogSettings(
 
 class SettingsRepository(private val context: Context) {
 
-    private val defaultCapacityMah: Int by lazy { detectDefaultDesignCapacityMah(context) }
+    private val defaultCapacityMah: Int by lazy { detectDefaultDesignCapacityMah() }
     private val defaultDualCellMode: Boolean by lazy { detectDefaultDualCellMode() }
+    private val defaultTempUnit: TemperatureUnit by lazy { detectDefaultTemperatureUnit() }
 
     val settingsFlow: Flow<VoltLogSettings> = context.voltLogDataStore.data.map { prefs ->
         val rawSotThreshold = prefs[KEY_SOT_RESET_THRESHOLD_PCT] ?: 80
@@ -109,13 +116,19 @@ class SettingsRepository(private val context: Context) {
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
                 ?: AppThemeMode.SYSTEM,
+            temperatureUnit = prefs[KEY_TEMPERATURE_UNIT]
+                ?.let { runCatching { TemperatureUnit.valueOf(it) }.getOrNull() }
+                ?: defaultTempUnit,
             onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
             liveChargingUpdatesEnabled = prefs[KEY_LIVE_CHARGING_UPDATES_ENABLED] ?: true,
             floatingHudEnabled = prefs[KEY_FLOATING_HUD_ENABLED] ?: false,
             floatingHudPassThrough = prefs[KEY_FLOATING_HUD_PASS_THROUGH] ?: false,
             floatingHudPosX = prefs[KEY_FLOATING_HUD_POS_X] ?: 24,
             floatingHudPosY = prefs[KEY_FLOATING_HUD_POS_Y] ?: 140,
-            lastInterruptionTimestampMs = (prefs[KEY_LAST_INTERRUPTION_MS] ?: 0L).coerceAtLeast(0L)
+            lastInterruptionTimestampMs = (prefs[KEY_LAST_INTERRUPTION_MS] ?: 0L).coerceAtLeast(0L),
+            batteryOptBannerDismissed = prefs[KEY_BATTERY_OPT_BANNER_DISMISSED] ?: false,
+            firstLaunchTimestampMs = (prefs[KEY_FIRST_LAUNCH_MS] ?: 0L).coerceAtLeast(0L),
+            reviewPromptDismissed = prefs[KEY_REVIEW_PROMPT_DISMISSED] ?: false
         )
     }
 
@@ -211,8 +224,22 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    fun getCachedThemeMode(): AppThemeMode {
+        val raw = context.getSharedPreferences(THEME_CACHE_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CACHED_THEME_MODE, null)
+        return raw?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+            ?: AppThemeMode.SYSTEM
+    }
+
     suspend fun setThemeMode(mode: AppThemeMode) {
+        context.getSharedPreferences(THEME_CACHE_PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_CACHED_THEME_MODE, mode.name)
+        }
         context.voltLogDataStore.edit { it[KEY_THEME_MODE] = mode.name }
+    }
+
+    suspend fun setTemperatureUnit(unit: TemperatureUnit) {
+        context.voltLogDataStore.edit { it[KEY_TEMPERATURE_UNIT] = unit.name }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -242,7 +269,27 @@ class SettingsRepository(private val context: Context) {
         context.voltLogDataStore.edit { it[KEY_LAST_INTERRUPTION_MS] = timestampMs.coerceAtLeast(0L) }
     }
 
+    suspend fun setBatteryOptBannerDismissed(dismissed: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_BATTERY_OPT_BANNER_DISMISSED] = dismissed }
+    }
+
+    suspend fun recordFirstLaunchIfNeeded(nowMs: Long = System.currentTimeMillis()) {
+        context.voltLogDataStore.edit { prefs ->
+            val existing = prefs[KEY_FIRST_LAUNCH_MS] ?: 0L
+            if (existing <= 0L && nowMs > 0L) {
+                prefs[KEY_FIRST_LAUNCH_MS] = nowMs
+            }
+        }
+    }
+
+    suspend fun setReviewPromptDismissed(dismissed: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_REVIEW_PROMPT_DISMISSED] = dismissed }
+    }
+
     companion object {
+        private const val THEME_CACHE_PREFS = "voltlog_theme_cache"
+        private const val KEY_CACHED_THEME_MODE = "theme_mode"
+
         private val KEY_SIGN_MODE = stringPreferencesKey("sign_mode")
         private val KEY_DETECTED_POLARITY = stringPreferencesKey("detected_polarity")
         private val KEY_UNIT_MODE = stringPreferencesKey("unit_mode")
@@ -264,6 +311,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_SOT_MANUAL_RESET_MS = longPreferencesKey("sot_manual_reset_ms")
         private val KEY_SOT_MANUAL_RESET_LEVEL = intPreferencesKey("sot_manual_reset_level")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_TEMPERATURE_UNIT = stringPreferencesKey("temperature_unit")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         private val KEY_LIVE_CHARGING_UPDATES_ENABLED = booleanPreferencesKey("live_charging_updates_enabled")
         private val KEY_FLOATING_HUD_ENABLED = booleanPreferencesKey("floating_hud_enabled")
@@ -271,6 +319,19 @@ class SettingsRepository(private val context: Context) {
         private val KEY_FLOATING_HUD_POS_X = intPreferencesKey("floating_hud_pos_x")
         private val KEY_FLOATING_HUD_POS_Y = intPreferencesKey("floating_hud_pos_y")
         private val KEY_LAST_INTERRUPTION_MS = longPreferencesKey("last_interruption_ms")
+        private val KEY_BATTERY_OPT_BANNER_DISMISSED = booleanPreferencesKey("battery_opt_banner_dismissed")
+        private val KEY_FIRST_LAUNCH_MS = longPreferencesKey("first_launch_ms")
+        private val KEY_REVIEW_PROMPT_DISMISSED = booleanPreferencesKey("review_prompt_dismissed")
+
+        private val FAHRENHEIT_COUNTRIES = setOf("US", "BS", "BZ", "KY", "PW")
+
+        internal fun detectDefaultTemperatureUnit(locale: Locale = Locale.getDefault()): TemperatureUnit {
+            return if (locale.country.uppercase(Locale.ROOT) in FAHRENHEIT_COUNTRIES) {
+                TemperatureUnit.FAHRENHEIT
+            } else {
+                TemperatureUnit.CELSIUS
+            }
+        }
 
         /**
          * Auto-detects well-known 2S dual-cell series battery models whose Android fuel gauge
@@ -290,9 +351,6 @@ class SettingsRepository(private val context: Context) {
                 if (mdl.contains("nord n") || mdl.contains("ce 2 lite") || mdl.contains("ce 3 lite")) {
                     return false
                 }
-                // Match explicit marketing names (with word boundaries so bare digits never
-                // false-match single-cell model codes like GM1917 / HD1905 / IN2013 / DE2118)
-                // and verified 2S dual-cell hardware model prefixes.
                 val dualCellOnePlusNames = listOf(
                     "8t", "oneplus 9", "oneplus 10", "oneplus 11", "oneplus 12", "oneplus 13",
                     "oneplus open", "oneplus ace",
@@ -341,37 +399,119 @@ class SettingsRepository(private val context: Context) {
             return false
         }
 
-        internal fun detectDefaultDesignCapacityMah(context: Context): Int {
-            val model = Build.MODEL.orEmpty().lowercase(Locale.ROOT)
-            val knownModelCapacity = when {
-                model.contains("pixel 10 pro xl") -> 5200
-                model.contains("pixel 10 pro") -> 4870
-                model.contains("pixel 10") -> 4970
-                model.contains("pixel 9 pro xl") -> 5060
-                model.contains("pixel 9 pro") -> 4700
-                model.contains("pixel 9") -> 4700
-                model.contains("pixel 8 pro") -> 5050
-                model.contains("pixel 8") -> 4575
-                else -> null
-            }
-            if (knownModelCapacity != null) return knownModelCapacity
+        /**
+         * Resolves nominal battery design capacity (mAh) for popular Android devices without
+         * calling restricted non-SDK `PowerProfile` reflection. Users can fine-tune in Settings.
+         */
+        internal fun detectDefaultDesignCapacityMah(
+            manufacturer: String = Build.MANUFACTURER.orEmpty(),
+            model: String = Build.MODEL.orEmpty()
+        ): Int {
+            val mfr = manufacturer.trim().lowercase(Locale.ROOT)
+            val mdl = model.trim().lowercase(Locale.ROOT)
 
-            val reflected = readPowerProfileCapacity(context)
-            if (reflected != null && reflected in 1000..20_000) {
-                return reflected
+            // Google Pixel lineup
+            if (mfr.contains("google") || mdl.contains("pixel")) {
+                return when {
+                    mdl.contains("pixel 10 pro xl") -> 5200
+                    mdl.contains("pixel 10 pro fold") -> 5015
+                    mdl.contains("pixel 10 pro") -> 4870
+                    mdl.contains("pixel 10") -> 4970
+                    mdl.contains("pixel 9 pro xl") -> 5060
+                    mdl.contains("pixel 9 pro fold") -> 4650
+                    mdl.contains("pixel 9 pro") -> 4700
+                    mdl.contains("pixel 9a") -> 5100
+                    mdl.contains("pixel 9") -> 4700
+                    mdl.contains("pixel 8 pro") -> 5050
+                    mdl.contains("pixel 8a") -> 4492
+                    mdl.contains("pixel 8") -> 4575
+                    mdl.contains("pixel 7 pro") -> 5000
+                    mdl.contains("pixel 7a") -> 4385
+                    mdl.contains("pixel 7") -> 4355
+                    mdl.contains("pixel 6 pro") -> 5003
+                    mdl.contains("pixel 6a") -> 4410
+                    mdl.contains("pixel 6") -> 4614
+                    else -> 5000
+                }
             }
+
+            // Samsung Galaxy flagship & mid-range model codes
+            if (mfr.contains("samsung") || mdl.startsWith("sm-")) {
+                return when {
+                    mdl.startsWith("sm-s721") || mdl.contains("s24 fe") -> 4700
+                    mdl.startsWith("sm-s711") || mdl.contains("s23 fe") -> 4500
+                    mdl.startsWith("sm-s938") || mdl.contains("s25 ultra") -> 5000
+                    mdl.startsWith("sm-s936") || mdl.contains("s25+") -> 4900
+                    mdl.startsWith("sm-s931") || mdl.contains("s25") -> 4000
+                    mdl.startsWith("sm-s928") || mdl.contains("s24 ultra") -> 5000
+                    mdl.startsWith("sm-s926") || mdl.contains("s24+") -> 4900
+                    mdl.startsWith("sm-s921") || mdl.contains("s24") -> 4000
+                    mdl.startsWith("sm-s918") || mdl.contains("s23 ultra") -> 5000
+                    mdl.startsWith("sm-s916") || mdl.contains("s23+") -> 4700
+                    mdl.startsWith("sm-s911") || mdl.contains("s23") -> 3900
+                    mdl.startsWith("sm-s908") || mdl.contains("s22 ultra") -> 5000
+                    mdl.startsWith("sm-s906") || mdl.contains("s22+") -> 4500
+                    mdl.startsWith("sm-s901") || mdl.contains("s22") -> 3700
+                    mdl.startsWith("sm-f956") || mdl.startsWith("sm-f946") -> 4400
+                    mdl.startsWith("sm-f741") -> 4000
+                    mdl.startsWith("sm-f731") -> 3700
+                    else -> 5000
+                }
+            }
+
+            // OnePlus flagships
+            if (mfr.contains("oneplus") || mdl.contains("oneplus")) {
+                return when {
+                    mdl.contains("oneplus 13") || mdl.startsWith("cph265") || mdl.startsWith("pjz110") -> 6000
+                    mdl.contains("oneplus 12") || mdl.startsWith("cph258") || mdl.startsWith("cph257") || mdl.startsWith("pjd110") -> 5400
+                    mdl.contains("oneplus 11") || mdl.startsWith("cph244") || mdl.startsWith("cph245") -> 5000
+                    mdl.contains("oneplus open") || mdl.startsWith("cph255") -> 4805
+                    mdl.contains("nord 4") -> 5500
+                    else -> 5000
+                }
+            }
+
+            // Xiaomi / Redmi / POCO (require explicit product tokens to avoid misclassifying
+            // Redmi Note / Redmi 13C or numeric hardware codes like 23113RKC6G)
+            if (mfr.contains("xiaomi") || mfr.contains("redmi") || mfr.contains("poco")) {
+                return when {
+                    mdl.contains("redmi note 14") -> 5500
+                    mdl.contains("redmi note 13 pro") -> 5100
+                    mdl.contains("redmi note 13") -> 5000
+                    mdl.contains("xiaomi 15 ultra") -> 5410
+                    mdl.contains("xiaomi 15 pro") -> 6100
+                    mdl.contains("xiaomi 15") -> 5240
+                    mdl.contains("xiaomi 14 ultra") -> 5000
+                    mdl.contains("xiaomi 14 pro") -> 4880
+                    mdl.contains("xiaomi 14") -> 4610
+                    mdl.contains("xiaomi 13 ultra") -> 5000
+                    mdl.contains("xiaomi 13 pro") -> 4820
+                    mdl.contains("xiaomi 13") -> 4500
+                    else -> 5000
+                }
+            }
+
+            // ASUS ROG Phone & Zenfone
+            if (mfr.contains("asus") || mdl.contains("rog phone")) {
+                return when {
+                    mdl.contains("rog phone 9") -> 5800
+                    mdl.contains("rog phone 8") || mdl.contains("ai2401") -> 5500
+                    mdl.contains("rog phone 7") || mdl.contains("rog phone 6") -> 6000
+                    mdl.contains("zenfone 10") || mdl.contains("zenfone 9") -> 4300
+                    else -> 5000
+                }
+            }
+
+            // Nothing Phone
+            if (mfr.contains("nothing")) {
+                return when {
+                    mdl.contains("a065") || mdl.contains("phone (2)") -> 4700
+                    mdl.contains("a063") || mdl.contains("phone (1)") -> 4500
+                    else -> 5000
+                }
+            }
+
             return 5000
-        }
-
-        private fun readPowerProfileCapacity(context: Context): Int? {
-            return runCatching {
-                val powerProfileClass = Class.forName("com.android.internal.os.PowerProfile")
-                val ctor = powerProfileClass.getConstructor(Context::class.java)
-                val profile = ctor.newInstance(context)
-                val method = powerProfileClass.getMethod("getBatteryCapacity")
-                val capacity = method.invoke(profile) as? Double
-                capacity?.toInt()
-            }.getOrNull()
         }
     }
 }

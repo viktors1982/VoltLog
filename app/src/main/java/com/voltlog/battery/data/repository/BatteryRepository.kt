@@ -154,6 +154,20 @@ class BatteryRepository(
         }
     }
 
+    suspend fun deleteCompletedSession(sessionId: Long): Boolean = withContext(Dispatchers.IO) {
+        recordMutex.withLock {
+            database.withTransaction {
+                val deleted = batteryDao.deleteCompletedSessionById(sessionId)
+                if (deleted > 0) {
+                    batteryDao.deleteSamplesForSession(sessionId)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
     fun observeSessions(limit: Int = 200): Flow<List<BatterySessionEntity>> =
         batteryDao.observeSessions(limit)
 
@@ -226,6 +240,10 @@ class BatteryRepository(
     fun observeSampleCount(): Flow<Int> = batteryDao.observeSampleCount()
 
     fun observeSessionCount(): Flow<Int> = batteryDao.observeSessionCount()
+
+    fun observeCompletedSessionCount(): Flow<Int> = batteryDao.observeCompletedSessionCount()
+
+    fun observeBenchmarkCount(): Flow<Int> = chargerBenchmarkDao.observeCount()
 
     fun observeChargerBenchmarks(limit: Int = 100): Flow<List<ChargerBenchmarkEntity>> =
         chargerBenchmarkDao.observeAll(limit)

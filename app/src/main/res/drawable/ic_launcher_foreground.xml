@@ -4,18 +4,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Battery terminal cap (within 66dp circular adaptive icon safe zone) -->
+    <path
+        android:fillColor="#2EE59D"
+        android:pathData="M47,28 h14 a2,2 0 0,1 2,2 v4 h-18 v-4 a2,2 0 0,1 2,-2 z" />
+    <!-- Subtle inner fill -->
+    <path
+        android:fillColor="#1F2EE59D"
+        android:pathData="M42,35 h24 a4,4 0 0,1 4,4 v35 a4,4 0 0,1 -4,4 h-24 a4,4 0 0,1 -4,-4 v-35 a4,4 0 0,1 4,-4 z" />
     <!-- Battery outer shell -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M37,33 h34 a5,5 0 0,1 5,5 v42 a5,5 0 0,1 -5,5 h-34 a5,5 0 0,1 -5,-5 v-42 a5,5 0 0,1 5,-5 z"
-        android:strokeWidth="4"
-        android:strokeColor="#38D39F" />
-    <!-- Battery terminal cap -->
-    <path
-        android:fillColor="#38D39F"
-        android:pathData="M46,24 h16 a2,2 0 0,1 2,2 v5 h-20 v-5 a2,2 0 0,1 2,-2 z" />
-    <!-- Lightning bolt inside -->
+        android:pathData="M42,35 h24 a4,4 0 0,1 4,4 v35 a4,4 0 0,1 -4,4 h-24 a4,4 0 0,1 -4,-4 v-35 a4,4 0 0,1 4,-4 z"
+        android:strokeWidth="3.6"
+        android:strokeColor="#2EE59D" />
+    <!-- Telemetry lightning bolt -->
     <path
         android:fillColor="#FFB74D"
-        android:pathData="M58,41 L44,61 L53,61 L50,77 L64,57 L55,57 Z" />
+        android:pathData="M57.5,42 L45.5,58.5 L53,58.5 L50.5,71.5 L62.5,55 L55,55 Z" />
 </vector>

@@ -62,8 +62,16 @@
     <string name="metric_eta_empty">Estimated Remaining</string>
     <string name="chart_live_current_title">Live Current Waveform (mA)</string>
     <string name="chart_live_hint">Green = Charging (+mA) • Coral = Discharging (-mA)</string>
+    <string name="chart_sampling_live">Sampling live current…</string>
+    <string name="chart_inspect_hint">Tap or drag chart to inspect</string>
     <string name="banner_battery_opt_title">Unrestricted background activity</string>
     <string name="banner_battery_opt_desc">To prevent Android from stopping overnight idle logging, set battery usage to Unrestricted.</string>
+    <string name="oem_battery_tip_pixel">Pixel / Android: App battery usage → Allow background usage → Unrestricted.</string>
+    <string name="oem_battery_tip_samsung">Samsung One UI: Battery → Unrestricted.</string>
+    <string name="oem_battery_tip_xiaomi">Xiaomi / HyperOS / MIUI: Battery saver → No restrictions (+ enable Autostart).</string>
+    <string name="oem_battery_tip_oneplus">OnePlus / OPPO / Realme: Battery usage → Allow background activity.</string>
+    <string name="oem_battery_tip_asus">ASUS: Battery → Unrestricted (+ allow Auto-start).</string>
+    <string name="oem_battery_tip_generic">Tip: Open App Info → Battery → Unrestricted.</string>
     <string name="action_open_settings">Open</string>
     <string name="sensor_unavailable">Unavailable</string>
     <string name="power_note_pixel">Power computed from battery-cell voltage and current (V × I).</string>
@@ -85,12 +93,13 @@
     <string name="label_deep_sleep">Deep Sleep</string>
     <string name="label_max_temp">Max Temp</string>
     <string name="label_max_short">max</string>
+    <string name="label_min_short">min</string>
     <string name="label_avg_short">avg</string>
     <string name="label_total_time">Total Time</string>
     <string name="label_sessions_count">Sessions</string>
     <string name="chart_level_title">Battery Level (%)</string>
     <string name="chart_current_power_title">Current &amp; Power History</string>
-    <string name="chart_temp_title">Temperature (°C)</string>
+    <string name="chart_temp_title">Temperature (%1$s)</string>
     <string name="chart_mode_breakdown">Time Breakdown by Mode</string>
     <string name="chart_insufficient_data">Not enough valid samples for chart.</string>
     <string name="empty_analytics">Not enough logged data for the selected range yet. Enable background logging on the Live screen.</string>
@@ -107,6 +116,10 @@
     <string name="label_voltage_range">Voltage</string>
     <string name="label_recent_samples">Recorded Samples</string>
     <string name="action_back">Back</string>
+    <string name="session_loading">Loading session…</string>
+    <string name="session_not_found">Session no longer available.</string>
+    <string name="session_delete_title">Delete this session?</string>
+    <string name="session_delete_message">This will permanently remove this session and its recorded samples.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings &amp; Export</string>
@@ -124,14 +137,15 @@
     <string name="export_success">File saved / ready to share.</string>
     <string name="export_empty">No logged data to export.</string>
     <string name="export_error">Export error</string>
+    <string name="export_in_progress">Preparing export…</string>
 
-    <string name="section_calibration">Sensor Calibration (Pixel / OEM)</string>
+    <string name="section_calibration">Sensor Calibration &amp; Battery Specs</string>
     <string name="setting_sign_mode">Current Sign Convention</string>
     <string name="sign_auto">Automatic</string>
     <string name="sign_standard">Standard (+ charging)</string>
-    <string name="sign_inverted">Inverted (Pixel)</string>
+    <string name="sign_inverted">Inverted (- charging)</string>
     <string name="setting_unit_mode">Current Unit Scale</string>
-    <string name="unit_microamps">μA (Standard / Pixel)</string>
+    <string name="unit_microamps">μA (Standard Android)</string>
     <string name="unit_milliamps">mA (Legacy devices)</string>
     <string name="setting_design_capacity">Design Capacity (mAh)</string>
     <string name="action_save">Save</string>
@@ -141,8 +155,14 @@
     <string name="section_logging">Logging Preferences</string>
     <string name="setting_interval">Sampling Interval (Screen On / Charging)</string>
     <string name="setting_retention">Data Retention Window</string>
-    <string name="retention_days">%1$d days</string>
-    <string name="interval_seconds">%1$d sec</string>
+    <plurals name="retention_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="interval_seconds">
+        <item quantity="one">%1$d sec</item>
+        <item quantity="other">%1$d sec</item>
+    </plurals>
     <string name="setting_clear_data">Clear All Logged Data</string>
     <string name="dialog_clear_title">Delete history?</string>
     <string name="dialog_clear_message">This will permanently delete all recorded samples and sessions.</string>
@@ -172,11 +192,22 @@
     <string name="alert_low_battery_title">Low battery (%1$d%%)</string>
     <string name="alert_low_battery_body">Battery dropped to %1$d%% or below.</string>
     <string name="alert_high_temp_title">High battery temperature (%1$s)</string>
-    <string name="alert_high_temp_body">Battery exceeded your %1$d °C threshold. Let the device cool down.</string>
+    <string name="alert_high_temp_body_formatted">Battery exceeded your %1$s threshold. Let the device cool down.</string>
     <string name="alert_cold_charge_title">Cold charging warning (%1$s)</string>
-    <string name="alert_cold_charge_body">Charging below 5 °C risks lithium plating and permanent battery wear.</string>
+    <string name="alert_cold_charge_body_formatted">Charging below %1$s risks lithium plating and permanent battery wear.</string>
     <string name="alert_thermal_throttle_title">Thermal throttling detected</string>
     <string name="alert_thermal_throttle_body">System reported severe thermal throttling at %1$s.</string>
+    <string name="alert_test_button">Send Test Alert</string>
+    <string name="alert_test_title">VoltLog Test Alert</string>
+    <string name="alert_test_body">Battery alerts are working properly on this device.</string>
+    <string name="alert_test_sent">Test alert sent.</string>
+    <string name="alert_test_blocked">Notifications or the Battery Alerts channel are disabled in Android Settings.</string>
+    <string name="alert_prereq_notif_title">Notifications are disabled</string>
+    <string name="alert_prereq_notif_desc">Allow notifications so charge limit and temperature alerts can reach you.</string>
+    <string name="alert_prereq_channel_title">Alert channel is muted</string>
+    <string name="alert_prereq_channel_desc">Enable the Battery Alerts notification channel in Android Settings so alarms can reach you.</string>
+    <string name="alert_prereq_service_title">Background monitoring is paused</string>
+    <string name="alert_prereq_service_desc">Start background logging so smart alerts can monitor your battery continuously.</string>
     <string name="thermal_nominal">Nominal</string>
     <string name="thermal_warm">Warm</string>
     <string name="thermal_throttling">Throttling</string>
@@ -188,7 +219,7 @@
     <string name="setting_charge_alarm_desc">Alert once when charging reaches your limit (with hysteresis)</string>
     <string name="setting_low_battery_alarm">Low Battery Alarm</string>
     <string name="setting_high_temp_alarm">High Temperature Alarm</string>
-    <string name="setting_cold_charge_warning">Cold Charging Warning (≤ 5 °C)</string>
+    <string name="setting_cold_charge_warning">Cold Charging Warning (≤ %1$s)</string>
     <string name="setting_cold_charge_desc">Warns about lithium-plating risk when charging in freezing conditions</string>
     <string name="setting_thermal_throttle_alert">Thermal Throttling Alert</string>
     <string name="setting_thermal_throttle_desc">Alert when Android reports Severe or Critical thermal status</string>
@@ -198,7 +229,10 @@
     <string name="health_measured_capacity">Measured Capacity</string>
     <string name="health_wear_cycles_30d">Chemical Wear (30d)</string>
     <string name="health_wear_cycles_value">%1$.2f cycles</string>
-    <string name="health_qualifying_sessions">Calibrated from %1$d sessions (%2$d%% measured)</string>
+    <plurals name="health_qualifying_sessions">
+        <item quantity="one">Calibrated from %1$d session (%2$d%% measured)</item>
+        <item quantity="other">Calibrated from %1$d sessions (%2$d%% measured)</item>
+    </plurals>
     <string name="health_insufficient_hint" formatted="false">Complete at least one charging session of ≥ 15% with background logging active to calibrate true mAh capacity.</string>
     <string name="health_confidence_insufficient">Needs data</string>
     <string name="health_confidence_low">Low confidence</string>
@@ -241,7 +275,7 @@
     <string name="status_icon_battery">Battery Icon</string>
     <string name="status_icon_current">Current (mA)</string>
     <string name="status_icon_power">Power (W)</string>
-    <string name="status_icon_temp">Temp (°C)</string>
+    <string name="status_icon_temp">Temp (%1$s)</string>
 
     <!-- Per-App Drain Attribution -->
     <string name="section_app_drain">App Battery Usage</string>
@@ -312,8 +346,8 @@
     <string name="benchmark_delta_stability">Stability Δ</string>
     <string name="benchmark_delta_temp">Temp Rise Δ</string>
     <string name="benchmark_export_csv">Export Benchmarks (CSV)</string>
-    <string name="chart_cc_cv_title" formatted="false">CC/CV Charging Curve (% → W &amp; °C)</string>
-    <string name="chart_cc_cv_subtitle" formatted="false">Green = Power (W) • Amber = Temp (°C) • Dashed = 80% taper</string>
+    <string name="chart_cc_cv_title">CC/CV Charging Curve (%% → W &amp; %1$s)</string>
+    <string name="chart_cc_cv_subtitle">Green = Power (W) • Amber = Temp (%1$s) • Dashed = 80%% taper</string>
 
     <!-- Shareable OLED Report Card -->
     <string name="action_share_report_card">Share Report Card</string>
@@ -369,8 +403,35 @@
     <string name="setting_live_charging_desc" formatted="false">Shows a segmented 0–80% / 80–100% live charging bar on the lock screen and status bar chip</string>
     <string name="setting_live_charging_promo_settings">Allow Live Updates in System Settings</string>
     <string name="setting_floating_hud">Floating Power &amp; Temp HUD</string>
-    <string name="setting_floating_hud_desc">Opt-in compact translucent overlay (W &amp; °C) above games or camera. Hides automatically when screen is off.</string>
+    <string name="setting_floating_hud_desc">Opt-in compact translucent overlay (W &amp; %1$s) above games or camera. Hides automatically when screen is off.</string>
     <string name="setting_floating_hud_passthrough">Click-through mode (games/camera)</string>
     <string name="setting_floating_hud_passthrough_desc">Passes all touches through the HUD. Turn off anytime from the notification Hide HUD button.</string>
     <string name="setting_floating_hud_permission">Grant Overlay Permission</string>
+
+    <!-- Temperature Units -->
+    <string name="setting_temperature_unit">Temperature Unit</string>
+    <string name="temp_unit_celsius">Celsius (°C)</string>
+    <string name="temp_unit_fahrenheit">Fahrenheit (°F)</string>
+
+    <!-- Respectful Play Store Rating & Feedback -->
+    <string name="review_card_title">Enjoying VoltLog?</string>
+    <string name="review_card_desc" formatted="false">VoltLog is 100% offline with zero ads. A quick rating helps other enthusiasts discover it — or let us know if anything can be improved.</string>
+    <string name="review_action_rate">Rate on Play</string>
+    <string name="review_action_feedback">Feedback</string>
+    <string name="review_action_later">Dismiss</string>
+
+    <!-- About, Privacy & Support -->
+    <string name="section_about">About &amp; Privacy</string>
+    <string name="about_version_format">VoltLog v%1$s (build %2$d)</string>
+    <string name="about_offline_badge" formatted="false">100% Offline • Zero Internet Permission • No Ads</string>
+    <string name="about_privacy_button">Privacy Policy</string>
+    <string name="about_privacy_title">Privacy &amp; Data Promise</string>
+    <string name="about_privacy_body" formatted="false">• No INTERNET permission — VoltLog physically cannot transmit data off your device.\n• Zero analytics, zero crash trackers, zero ad SDKs, zero accounts.\n• All battery samples, sessions, charger benchmarks, and preferences remain strictly in local SQLite &amp; DataStore storage on your phone.\n• Optional permissions (Usage Access, Floating HUD Overlay, Android 16+ Live Updates) are strictly opt-in and processed 100% on-device.\n• Export or permanently delete all data at any time in Settings.</string>
+    <string name="about_privacy_web">Open Full Policy</string>
+    <string name="about_copy_diagnostics">Copy Diagnostics Summary</string>
+    <string name="about_diagnostics_copied">Diagnostics summary copied to clipboard.</string>
+    <string name="about_rate_play">Rate on Google Play</string>
+    <string name="about_send_feedback">Report Issue / Feedback</string>
+    <string name="action_open_link_failed">No app available to open this link.</string>
+    <string name="chart_clear_selection">Clear</string>
 </resources>

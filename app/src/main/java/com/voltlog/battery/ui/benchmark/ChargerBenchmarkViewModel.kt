@@ -12,6 +12,8 @@ import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.data.model.TemperatureUnit
+import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BenchmarkComparison
 import com.voltlog.battery.domain.ChargerBenchmarkEngine
@@ -59,11 +61,13 @@ data class ChargerBenchmarkUiState(
     val latestReading: LiveBatteryReading? = null,
     val runState: BenchmarkRunState = BenchmarkRunState(),
     val selectedCompareIds: List<Long> = emptyList(),
-    val comparison: BenchmarkComparison? = null
+    val comparison: BenchmarkComparison? = null,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 )
 
 class ChargerBenchmarkViewModel(
-    private val batteryRepository: BatteryRepository
+    private val batteryRepository: BatteryRepository,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private val runState = MutableStateFlow(BenchmarkRunState())
@@ -81,8 +85,9 @@ class ChargerBenchmarkViewModel(
         batteryRepository.observeChargerBenchmarks(),
         batteryRepository.liveReading,
         runState,
-        selectedCompareIds
-    ) { benchmarks, live, run, selectedIds ->
+        selectedCompareIds,
+        settingsRepository.settingsFlow
+    ) { benchmarks, live, run, selectedIds, settings ->
         val byId = benchmarks.associateBy { it.id }
         val validIds = selectedIds.filter { it in byId }.take(2)
         val comparison = if (validIds.size == 2) {
@@ -101,7 +106,8 @@ class ChargerBenchmarkViewModel(
             latestReading = live,
             runState = run,
             selectedCompareIds = validIds,
-            comparison = comparison
+            comparison = comparison,
+            temperatureUnit = settings.temperatureUnit
         )
     }.stateIn(
         scope = viewModelScope,
@@ -282,7 +288,8 @@ class ChargerBenchmarkViewModel(
         fun factory(container: VoltLogContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ChargerBenchmarkViewModel(
-                    batteryRepository = container.batteryRepository
+                    batteryRepository = container.batteryRepository,
+                    settingsRepository = container.settingsRepository
                 )
             }
         }

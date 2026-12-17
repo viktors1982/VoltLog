@@ -2,12 +2,8 @@ package com.voltlog.battery.ui.onboarding
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -62,25 +58,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.model.AppThemeMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.VoltLogTileService
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.StatusPillBadge
+import com.voltlog.battery.ui.components.temperatureUnitLabel
 import com.voltlog.battery.ui.components.themeModeLabel
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.TempAmber
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import com.voltlog.battery.util.AppLanguage
 import com.voltlog.battery.util.AppLocaleManager
+import com.voltlog.battery.util.OemBatteryGuide
 import com.voltlog.battery.widget.VoltLogGlanceWidget
 import kotlinx.coroutines.launch
 
@@ -91,6 +87,7 @@ fun OnboardingSheet(
     settings: VoltLogSettings,
     onDismiss: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -104,6 +101,7 @@ fun OnboardingSheet(
 
     var hasNotifPerm by remember { mutableStateOf(checkNotificationPermission(context)) }
     var isUnrestricted by remember { mutableStateOf(checkUnrestrictedBattery(context)) }
+    var pendingFinishAndStart by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -117,20 +115,7 @@ fun OnboardingSheet(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val notifLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasNotifPerm = granted || checkNotificationPermission(context)
-    }
-
-    fun dismissWithoutMutatingAlerts() {
-        scope.launch {
-            container.settingsRepository.setOnboardingCompleted(true)
-            onDismiss()
-        }
-    }
-
-    fun completeStep3(startMonitoringNow: Boolean) {
+    fun finalizeStep3(startMonitoringNow: Boolean) {
         scope.launch {
             if (!settings.onboardingCompleted || alarmToggledByUser) {
                 container.settingsRepository.setChargeAlarmEnabled(enable80Alarm)
@@ -144,6 +129,36 @@ fun OnboardingSheet(
             }
             onDismiss()
         }
+    }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted || checkNotificationPermission(context)
+        if (pendingFinishAndStart) {
+            pendingFinishAndStart = false
+            finalizeStep3(startMonitoringNow = true)
+        }
+    }
+
+    fun dismissWithoutMutatingAlerts() {
+        scope.launch {
+            container.settingsRepository.setOnboardingCompleted(true)
+            onDismiss()
+        }
+    }
+
+    fun completeStep3(startMonitoringNow: Boolean) {
+        val status = BatteryMonitorService.checkAlertDeliveryStatus(context)
+        if (startMonitoringNow &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            status == BatteryMonitorService.AlertDeliveryStatus.PERMISSION_DENIED
+        ) {
+            pendingFinishAndStart = true
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        finalizeStep3(startMonitoringNow = startMonitoringNow)
     }
 
     ModalBottomSheet(
@@ -165,7 +180,7 @@ fun OnboardingSheet(
             ) {
                 StatusPillBadge(
                     text = stringResource(R.string.onboarding_step_format, step),
-                    color = FullTeal
+                    color = semantic.full
                 )
                 TextButton(onClick = { dismissWithoutMutatingAlerts() }) {
                     Text(text = stringResource(R.string.onboarding_skip))
@@ -178,7 +193,7 @@ fun OnboardingSheet(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp)),
-                color = ChargingGreen
+                color = semantic.charging
             )
 
             when (step) {
@@ -190,7 +205,7 @@ fun OnboardingSheet(
                         Icon(
                             imageVector = Icons.Rounded.Bolt,
                             contentDescription = null,
-                            tint = ChargingGreen,
+                            tint = semantic.charging,
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
@@ -224,6 +239,10 @@ fun OnboardingSheet(
                                         selectedLanguage = lang
                                         AppLocaleManager.setLanguage(context, lang)
                                         val appCtx = context.applicationContext
+                                        BatteryMonitorService.refreshLocaleIfRunning(
+                                            appCtx,
+                                            container.batteryRepository.isServiceRunning.value
+                                        )
                                         VoltLogTileService.requestRefresh(appCtx)
                                         container.applicationScope.launch {
                                             VoltLogGlanceWidget.updateIfPlaced(appCtx)
@@ -250,6 +269,32 @@ fun OnboardingSheet(
                                     scope.launch { container.settingsRepository.setThemeMode(mode) }
                                 },
                                 label = { Text(themeModeLabel(mode)) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.setting_temperature_unit),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TemperatureUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = settings.temperatureUnit == unit,
+                                onClick = {
+                                    val appCtx = context.applicationContext
+                                    scope.launch {
+                                        container.settingsRepository.setTemperatureUnit(unit)
+                                        VoltLogTileService.requestRefresh(appCtx)
+                                        container.applicationScope.launch {
+                                            VoltLogGlanceWidget.updateIfPlaced(appCtx)
+                                        }
+                                    }
+                                },
+                                label = { Text(temperatureUnitLabel(unit)) }
                             )
                         }
                     }
@@ -309,7 +354,7 @@ fun OnboardingSheet(
                         Icon(
                             imageVector = Icons.Rounded.NotificationsActive,
                             contentDescription = null,
-                            tint = FullTeal,
+                            tint = semantic.full,
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
@@ -337,13 +382,25 @@ fun OnboardingSheet(
                             if (hasNotifPerm) {
                                 StatusPillBadge(
                                     text = stringResource(R.string.onboarding_notif_granted),
-                                    color = ChargingGreen
+                                    color = semantic.charging
                                 )
                             } else {
                                 FilledTonalButton(
                                     onClick = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val status = BatteryMonitorService.checkAlertDeliveryStatus(context)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            status == BatteryMonitorService.AlertDeliveryStatus.PERMISSION_DENIED
+                                        ) {
                                             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            OemBatteryGuide.openAppNotificationSettings(
+                                                context,
+                                                channelId = if (status == BatteryMonitorService.AlertDeliveryStatus.ALERT_CHANNEL_BLOCKED) {
+                                                    BatteryMonitorService.ALERT_CHANNEL_ID
+                                                } else {
+                                                    null
+                                                }
+                                            )
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth()
@@ -355,15 +412,20 @@ fun OnboardingSheet(
                             if (isUnrestricted) {
                                 StatusPillBadge(
                                     text = stringResource(R.string.onboarding_battery_unrestricted),
-                                    color = ChargingGreen
+                                    color = semantic.charging
                                 )
                             } else {
                                 OutlinedButton(
-                                    onClick = { openBatterySettings(context) },
+                                    onClick = { OemBatteryGuide.openAppBatterySettings(context) },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(stringResource(R.string.banner_battery_opt_title))
                                 }
+                                Text(
+                                    text = stringResource(OemBatteryGuide.guidanceStringRes()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -377,7 +439,7 @@ fun OnboardingSheet(
                         Icon(
                             imageVector = Icons.Rounded.BatteryChargingFull,
                             contentDescription = null,
-                            tint = ChargingGreen,
+                            tint = semantic.charging,
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
@@ -477,7 +539,7 @@ fun OnboardingSheet(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = TempAmber,
+                        tint = semantic.tempAmber,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -491,25 +553,11 @@ fun OnboardingSheet(
 }
 
 private fun checkNotificationPermission(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.POST_NOTIFICATIONS
-    ) == PackageManager.PERMISSION_GRANTED
+    return BatteryMonitorService.checkAlertDeliveryStatus(context) ==
+        BatteryMonitorService.AlertDeliveryStatus.READY
 }
 
 private fun checkUnrestrictedBattery(context: Context): Boolean {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
     return pm.isIgnoringBatteryOptimizations(context.packageName)
-}
-
-private fun openBatterySettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
-    }
-    runCatching { context.startActivity(intent) }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
 }

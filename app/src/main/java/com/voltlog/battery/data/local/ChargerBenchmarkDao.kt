@@ -18,6 +18,9 @@ interface ChargerBenchmarkDao {
     @Query("SELECT * FROM charger_benchmarks WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
     suspend fun getBenchmarksPage(afterId: Long, limit: Int): List<ChargerBenchmarkEntity>
 
+    @Query("SELECT COUNT(*) FROM charger_benchmarks")
+    fun observeCount(): Flow<Int>
+
     @Query("DELETE FROM charger_benchmarks WHERE id = :id")
     suspend fun deleteById(id: Long)
 

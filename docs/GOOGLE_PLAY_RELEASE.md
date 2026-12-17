@@ -23,6 +23,8 @@ gradle bundleRelease
 # Output: app/build/outputs/bundle/release/app-release.aab
 ```
 
+> **In-app language switcher compliance:** `app/build.gradle.kts` disables Play App Bundle language splitting (`bundle { language { enableSplit = false } }`) so both English and Latvian resources are always bundled in every installed APK, guaranteeing instant in-app switching regardless of device system locale.
+
 ---
 
 ## 2. `FOREGROUND_SERVICE_SPECIAL_USE` Play Console Declaration
@@ -57,11 +59,15 @@ When Play Console asks for a justification for `FOREGROUND_SERVICE_SPECIAL_USE` 
 
 - **Does your app collect or share any of the required user data types?** → **No**
 - **Reason:** VoltLog declares no `INTERNET` permission, includes zero third-party analytics/ad SDKs, and stores all telemetry locally in SQLite/DataStore on the user's device.
-- **Privacy Policy URL:** Point to `https://github.com/viktors1982/VoltLog/blob/main/PRIVACY.md` (or GitHub Pages mirror).
+- **Privacy Policy URL:** Point to `https://github.com/viktors1982/VoltLog/blob/main/PRIVACY.md` (or GitHub Pages mirror). An offline copy is also accessible directly inside *Settings → About & Privacy → Privacy Policy*.
 
 ---
 
-## 5. Play Store Listing Screenshots Checklist
+## 5. Store Listing Metadata & Graphics
+
+- Ready-to-paste **English (`en-US`)** and **Latvian (`lv`)** titles, short/full descriptions, release notes, and Play Console settings: [`docs/PLAY_STORE_LISTING.md`](PLAY_STORE_LISTING.md)
+- Hi-res Play Store Icon (`512×512` PNG): `docs/store-assets/play-icon-512.png`
+- Play Store Feature Graphic (`1024×500` PNG): `docs/store-assets/feature-graphic-1024x500.png`
 
 Recommended 6–8 phone screenshots (1080×2400 / Pixel 10 Pro XL):
 1. **Live Telemetry Dashboard** (charging with `+mA`, `+W`, Thermal `Nominal` pill, live waveform).

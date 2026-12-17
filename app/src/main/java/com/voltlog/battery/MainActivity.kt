@@ -31,10 +31,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val container = (application as VoltLogApp).container
+        lifecycleScope.launch {
+            runCatching { container.settingsRepository.recordFirstLaunchIfNeeded() }
+        }
+
+        val initialThemeMode = container.settingsRepository.getCachedThemeMode()
 
         setContent {
             val settings by container.settingsRepository.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = VoltLogSettings()
+                initialValue = VoltLogSettings(themeMode = initialThemeMode)
             )
             val systemDark = isSystemInDarkTheme()
             val useDarkBars = when (settings.themeMode) {

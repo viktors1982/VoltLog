@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,13 +39,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +131,7 @@ fun SessionsScreen(
                     ) { item ->
                         SessionCard(
                             item = item,
+                            temperatureUnit = state.temperatureUnit,
                             onClick = { onSessionClick(item.session.id) }
                         )
                     }
@@ -143,11 +144,13 @@ fun SessionsScreen(
 @Composable
 private fun SessionCard(
     item: SessionListItem,
+    temperatureUnit: TemperatureUnit,
     onClick: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val session = item.session
     val metrics = item.metrics
-    val accent = FormatUtils.modeColor(session.mode)
+    val accent = FormatUtils.modeColor(session.mode, semantic)
 
     val deltaPrefix = if (metrics.levelDelta > 0) "+" else ""
     val levelSummary = "${session.startLevel}% → ${session.endLevel}% ($deltaPrefix${metrics.levelDelta}%)"
@@ -177,12 +180,17 @@ private fun SessionCard(
                 } else {
                     sessionModeLabel(session.mode)
                 }
-                StatusPillBadge(text = badgeLabel, color = accent)
+                StatusPillBadge(
+                    text = badgeLabel,
+                    color = accent,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
 
                 if (session.isActive) {
                     StatusPillBadge(
                         text = stringResource(R.string.session_active_badge),
-                        color = ChargingGreen
+                        color = semantic.charging
                     )
                 } else {
                     Text(
@@ -239,15 +247,15 @@ private fun SessionCard(
                 if (metrics.chargeDeltaMah != null) {
                     add(FormatUtils.formatMah(metrics.chargeDeltaMah, signed = true))
                 }
-                add("$maxShortLabel ${FormatUtils.formatTempC(session.maxTempC)}")
+                add("$maxShortLabel ${FormatUtils.formatTemp(session.maxTempC, temperatureUnit)}")
             }
 
             if (bottomTags.isNotEmpty()) {
                 val bottomColor = when {
                     session.mode == SessionMode.IDLE_SCREEN_OFF &&
                         metrics.deepSleepPercent != null &&
-                        metrics.deepSleepPercent < 60.0 -> TempHotRed
-                    session.maxTempC >= 40.0 -> TempAmber
+                        metrics.deepSleepPercent < 60.0 -> semantic.tempHotRed
+                    session.maxTempC >= 40.0 -> semantic.tempAmber
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Spacer(modifier = Modifier.height(1.dp))

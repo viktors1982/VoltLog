@@ -2,6 +2,9 @@ package com.voltlog.battery.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,18 +36,17 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.voltlog.battery.R
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.LiveBatteryReading
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.HealthTrendPoint
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.IdleIndigo
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -65,6 +72,60 @@ private fun mapTimeX(
     }
 }
 
+internal fun findNearestTimestampIndex(
+    timestamps: List<Long>,
+    touchX: Float,
+    width: Float
+): Int? {
+    if (timestamps.isEmpty() || width <= 0f) return null
+    if (timestamps.size == 1) return 0
+    val frac = (touchX / width).coerceIn(0f, 1f).toDouble()
+    val minTs = timestamps.first()
+    val maxTs = timestamps.last()
+    val span = maxTs - minTs
+    if (span <= 0L) {
+        return (frac * (timestamps.size - 1)).roundToInt().coerceIn(0, timestamps.lastIndex)
+    }
+    val targetTs = minTs + (span * frac)
+    var bestIdx = 0
+    var bestDist = abs(timestamps[0].toDouble() - targetTs)
+    for (i in 1 until timestamps.size) {
+        val dist = abs(timestamps[i].toDouble() - targetTs)
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIdx = i
+        }
+    }
+    return bestIdx
+}
+
+internal fun findNearestLevelIndex(
+    levels: List<Int>,
+    touchX: Float,
+    width: Float
+): Int? {
+    if (levels.isEmpty() || width <= 0f) return null
+    if (levels.size == 1) return 0
+    val frac = (touchX / width).coerceIn(0f, 1f).toDouble()
+    val minLvl = levels.first()
+    val maxLvl = levels.last()
+    val span = maxLvl - minLvl
+    if (span <= 0) {
+        return (frac * (levels.size - 1)).roundToInt().coerceIn(0, levels.lastIndex)
+    }
+    val targetLvl = minLvl + (span * frac)
+    var bestIdx = 0
+    var bestDist = abs(levels[0].toDouble() - targetLvl)
+    for (i in 1 until levels.size) {
+        val dist = abs(levels[i].toDouble() - targetLvl)
+        if (dist < bestDist) {
+            bestDist = dist
+            bestIdx = i
+        }
+    }
+    return bestIdx
+}
+
 private fun <T> downsampleEvenly(items: List<T>, maxPoints: Int = MAX_RENDER_POINTS): List<T> {
     if (items.size <= maxPoints || maxPoints < 2) return items
     val result = ArrayList<T>(maxPoints)
@@ -77,10 +138,67 @@ private fun <T> downsampleEvenly(items: List<T>, maxPoints: Int = MAX_RENDER_POI
 }
 
 @Composable
+private fun ChartHeaderSlot(
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ScrubReadoutBanner(
+    text: String,
+    accentColor: Color,
+    onClear: () -> Unit
+) {
+    val clearLabel = stringResource(R.string.chart_clear_selection)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accentColor.copy(alpha = 0.16f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = clearLabel, onClick = onClear)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "×",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = accentColor
+            )
+        }
+    }
+}
+
+@Composable
 fun LiveCurrentWaveformChart(
     readings: List<LiveBatteryReading>,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val values = remember(readings) {
         readings.mapNotNull { it.currentNowMa?.takeIf(Double::isFinite) }
     }
@@ -94,11 +212,21 @@ fun LiveCurrentWaveformChart(
                 .height(140.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = labelColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = semantic.charging
+                )
+                Text(
+                    text = stringResource(R.string.chart_sampling_live),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = labelColor
+                )
+            }
         }
         return
     }
@@ -111,20 +239,23 @@ fun LiveCurrentWaveformChart(
     val segFill = remember { Path() }
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
+    val maxShort = stringResource(R.string.label_max_short)
+    val minShort = stringResource(R.string.label_min_short)
+
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Max ${FormatUtils.formatSignedMa(rawMax)}",
+                text = "$maxShort ${FormatUtils.formatSignedMa(rawMax)}",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (rawMax >= 0) ChargingGreen else DischargingCoral
+                color = if (rawMax >= 0) semantic.charging else semantic.discharging
             )
             Text(
-                text = "Min ${FormatUtils.formatSignedMa(rawMin)}",
+                text = "$minShort ${FormatUtils.formatSignedMa(rawMin)}",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (rawMin >= 0) ChargingGreen else DischargingCoral
+                color = if (rawMin >= 0) semantic.charging else semantic.discharging
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -191,8 +322,6 @@ fun LiveCurrentWaveformChart(
                 )
             }
 
-            // Draw per-segment filled area and color-coded line; split segments that cross 0 mA
-            // right at the zero axis so filled polygons stay convex (never self-intersecting bowties).
             for (i in 0 until values.lastIndex) {
                 val v1 = values[i]
                 val v2 = values[i + 1]
@@ -205,18 +334,18 @@ fun LiveCurrentWaveformChart(
                 if (crossesZero) {
                     val t = (v1 / (v1 - v2)).toFloat().coerceIn(0f, 1f)
                     val xCross = x1 + (x2 - x1) * t
-                    val color1 = if (v1 >= 0.0) ChargingGreen else DischargingCoral
-                    val color2 = if (v2 >= 0.0) ChargingGreen else DischargingCoral
+                    val color1 = if (v1 >= 0.0) semantic.charging else semantic.discharging
+                    val color2 = if (v2 >= 0.0) semantic.charging else semantic.discharging
                     drawFilledSubSegment(x1, y1, xCross, zeroY, color1)
                     drawFilledSubSegment(xCross, zeroY, x2, y2, color2)
                 } else {
-                    val segColor = if (v1 < 0.0 || v2 < 0.0) DischargingCoral else ChargingGreen
+                    val segColor = if (v1 < 0.0 || v2 < 0.0) semantic.discharging else semantic.charging
                     drawFilledSubSegment(x1, y1, x2, y2, segColor)
                 }
             }
 
             // Latest reading dot
-            val dominantColor = if (values.last() >= 0.0) ChargingGreen else DischargingCoral
+            val dominantColor = if (values.last() >= 0.0) semantic.charging else semantic.discharging
             val lastX = (values.size - 1) * stepX
             val lastY = mapY(values.last())
             drawCircle(
@@ -233,9 +362,13 @@ fun BatteryLevelTimelineChart(
     samples: List<BatterySampleEntity>,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val points = remember(samples) { downsampleEvenly(samples) }
+    val timestamps = remember(points) { points.map { it.timestampMs } }
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val crosshairColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
 
     if (points.size < 2) {
         Box(
@@ -258,10 +391,62 @@ fun BatteryLevelTimelineChart(
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        val inspected = selectedIdx?.let { points.getOrNull(it) }
+        ChartHeaderSlot {
+            if (inspected != null) {
+                val modeText = sessionModeLabel(inspected.mode)
+                ScrubReadoutBanner(
+                    text = "${FormatUtils.formatDateTime(inspected.timestampMs)} • ${inspected.levelPercent}% • $modeText",
+                    accentColor = FormatUtils.modeColor(inspected.mode, semantic),
+                    onClear = { selectedIdx = null }
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.chart_inspect_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "0% – 100%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = labelColor
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(155.dp)
+                .pointerInput(timestamps) {
+                    detectTapGestures { offset ->
+                        val hit = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        selectedIdx = if (selectedIdx == hit) null else hit
+                    }
+                }
+                .pointerInput(timestamps) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            selectedIdx = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            selectedIdx = findNearestTimestampIndex(timestamps, change.position.x, size.width.toFloat())
+                        },
+                        onDragCancel = { selectedIdx = null }
+                    )
+                }
         ) {
             val w = size.width
             val h = size.height
@@ -286,12 +471,29 @@ fun BatteryLevelTimelineChart(
                 val y2 = h - (p2.levelPercent.coerceIn(0, 100) / 100f) * h
 
                 drawLine(
-                    color = FormatUtils.modeColor(p2.mode),
+                    color = FormatUtils.modeColor(p2.mode, semantic),
                     start = Offset(x1, y1),
                     end = Offset(x2, y2),
                     strokeWidth = 4f,
                     cap = StrokeCap.Round
                 )
+            }
+
+            selectedIdx?.let { idx ->
+                points.getOrNull(idx)?.let { pt ->
+                    val sx = mapTimeX(pt.timestampMs, idx, points.size, minTs, maxTs, w)
+                    val sy = h - (pt.levelPercent.coerceIn(0, 100) / 100f) * h
+                    val dotColor = FormatUtils.modeColor(pt.mode, semantic)
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 1.5f,
+                        pathEffect = dash
+                    )
+                    drawCircle(color = dotColor.copy(alpha = 0.25f), radius = 11f, center = Offset(sx, sy))
+                    drawCircle(color = dotColor, radius = 5.5f, center = Offset(sx, sy))
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -301,11 +503,6 @@ fun BatteryLevelTimelineChart(
         ) {
             Text(
                 text = FormatUtils.formatDateTime(minTs),
-                style = MaterialTheme.typography.labelMedium,
-                color = labelColor
-            )
-            Text(
-                text = "0% – 100%",
                 style = MaterialTheme.typography.labelMedium,
                 color = labelColor
             )
@@ -324,14 +521,18 @@ fun CurrentOrPowerHistoryChart(
     showWatts: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val validSamples = remember(samples, showWatts) {
         val filtered = samples.filter { s ->
             if (showWatts) s.powerW?.isFinite() == true else s.currentNowMa?.isFinite() == true
         }
         downsampleEvenly(filtered)
     }
+    val timestamps = remember(validSamples) { validSamples.map { it.timestampMs } }
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val crosshairColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    var selectedIdx by remember(validSamples, showWatts) { mutableStateOf<Int?>(null) }
 
     if (validSamples.size < 2) {
         Box(
@@ -365,29 +566,67 @@ fun CurrentOrPowerHistoryChart(
     val maxTs = validSamples.last().timestampMs
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
+    val maxShort = stringResource(R.string.label_max_short)
+    val minShort = stringResource(R.string.label_min_short)
+
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            val maxStr = if (showWatts) FormatUtils.formatSignedWatts(rawMax) else FormatUtils.formatSignedMa(rawMax)
-            val minStr = if (showWatts) FormatUtils.formatSignedWatts(rawMin) else FormatUtils.formatSignedMa(rawMin)
-            Text(
-                text = "Max $maxStr",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (rawMax >= 0) ChargingGreen else DischargingCoral
-            )
-            Text(
-                text = "Min $minStr",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (rawMin >= 0) ChargingGreen else DischargingCoral
-            )
+        val inspectedIdx = selectedIdx
+        ChartHeaderSlot {
+            if (inspectedIdx != null && inspectedIdx in validSamples.indices) {
+                val s = validSamples[inspectedIdx]
+                val v = values[inspectedIdx]
+                val formattedVal = if (showWatts) FormatUtils.formatSignedWatts(v) else FormatUtils.formatSignedMa(v)
+                val color = if (v >= 0.0) semantic.charging else semantic.discharging
+                ScrubReadoutBanner(
+                    text = "${FormatUtils.formatDateTime(s.timestampMs)} • $formattedVal • ${s.levelPercent}%",
+                    accentColor = color,
+                    onClear = { selectedIdx = null }
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val maxStr = if (showWatts) FormatUtils.formatSignedWatts(rawMax) else FormatUtils.formatSignedMa(rawMax)
+                    val minStr = if (showWatts) FormatUtils.formatSignedWatts(rawMin) else FormatUtils.formatSignedMa(rawMin)
+                    Text(
+                        text = "$maxShort $maxStr",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (rawMax >= 0) semantic.charging else semantic.discharging
+                    )
+                    Text(
+                        text = "$minShort $minStr",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (rawMin >= 0) semantic.charging else semantic.discharging
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(155.dp)
+                .pointerInput(timestamps) {
+                    detectTapGestures { offset ->
+                        val hit = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        selectedIdx = if (selectedIdx == hit) null else hit
+                    }
+                }
+                .pointerInput(timestamps) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            selectedIdx = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            selectedIdx = findNearestTimestampIndex(timestamps, change.position.x, size.width.toFloat())
+                        },
+                        onDragCancel = { selectedIdx = null }
+                    )
+                }
         ) {
             val w = size.width
             val h = size.height
@@ -418,21 +657,21 @@ fun CurrentOrPowerHistoryChart(
                     val t = (v1 / (v1 - v2)).toFloat().coerceIn(0f, 1f)
                     val xCross = x1 + (x2 - x1) * t
                     drawLine(
-                        color = if (v1 >= 0.0) ChargingGreen else DischargingCoral,
+                        color = if (v1 >= 0.0) semantic.charging else semantic.discharging,
                         start = Offset(x1, y1),
                         end = Offset(xCross, zeroY),
                         strokeWidth = 3.5f,
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = if (v2 >= 0.0) ChargingGreen else DischargingCoral,
+                        color = if (v2 >= 0.0) semantic.charging else semantic.discharging,
                         start = Offset(xCross, zeroY),
                         end = Offset(x2, y2),
                         strokeWidth = 3.5f,
                         cap = StrokeCap.Round
                     )
                 } else {
-                    val color = if (v1 < 0.0 || v2 < 0.0) DischargingCoral else ChargingGreen
+                    val color = if (v1 < 0.0 || v2 < 0.0) semantic.discharging else semantic.charging
                     drawLine(
                         color = color,
                         start = Offset(x1, y1),
@@ -440,6 +679,24 @@ fun CurrentOrPowerHistoryChart(
                         strokeWidth = 3.5f,
                         cap = StrokeCap.Round
                     )
+                }
+            }
+
+            selectedIdx?.let { idx ->
+                if (idx in validSamples.indices) {
+                    val sx = mapTimeX(validSamples[idx].timestampMs, idx, validSamples.size, minTs, maxTs, w)
+                    val v = values[idx]
+                    val sy = mapY(v)
+                    val dotColor = if (v >= 0.0) semantic.charging else semantic.discharging
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 1.5f,
+                        pathEffect = dash
+                    )
+                    drawCircle(color = dotColor.copy(alpha = 0.25f), radius = 11f, center = Offset(sx, sy))
+                    drawCircle(color = dotColor, radius = 5.5f, center = Offset(sx, sy))
                 }
             }
         }
@@ -465,11 +722,16 @@ fun CurrentOrPowerHistoryChart(
 @Composable
 fun TemperatureHistoryChart(
     samples: List<BatterySampleEntity>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 ) {
+    val semantic = LocalVoltLogColors.current
     val points = remember(samples) { downsampleEvenly(samples) }
+    val timestamps = remember(points) { points.map { it.timestampMs } }
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val crosshairColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
 
     if (points.size < 2) {
         Box(
@@ -497,28 +759,63 @@ fun TemperatureHistoryChart(
     val tempPath = remember { Path() }
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
+    val maxShort = stringResource(R.string.label_max_short)
+    val minShort = stringResource(R.string.label_min_short)
+
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Min ${String.format(Locale.getDefault(), "%.1f °C", temps.minOrNull() ?: 0.0)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = labelColor
-            )
-            val peakT = temps.maxOrNull() ?: 0.0
-            Text(
-                text = "Max ${String.format(Locale.getDefault(), "%.1f °C", peakT)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (peakT >= 40.0) TempHotRed else TempAmber
-            )
+        val inspected = selectedIdx?.let { points.getOrNull(it) }
+        ChartHeaderSlot {
+            if (inspected != null) {
+                val dotColor = if (inspected.temperatureC >= 40.0) semantic.tempHotRed else semantic.tempAmber
+                ScrubReadoutBanner(
+                    text = "${FormatUtils.formatDateTime(inspected.timestampMs)} • ${FormatUtils.formatTemp(inspected.temperatureC, temperatureUnit)} • ${inspected.levelPercent}%",
+                    accentColor = dotColor,
+                    onClear = { selectedIdx = null }
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$minShort ${FormatUtils.formatTemp(temps.minOrNull(), temperatureUnit)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = labelColor
+                    )
+                    val peakT = temps.maxOrNull() ?: 0.0
+                    Text(
+                        text = "$maxShort ${FormatUtils.formatTemp(peakT, temperatureUnit)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (peakT >= 40.0) semantic.tempHotRed else semantic.tempAmber
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(125.dp)
+                .pointerInput(timestamps) {
+                    detectTapGestures { offset ->
+                        val hit = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        selectedIdx = if (selectedIdx == hit) null else hit
+                    }
+                }
+                .pointerInput(timestamps) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            selectedIdx = findNearestTimestampIndex(timestamps, offset.x, size.width.toFloat())
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            selectedIdx = findNearestTimestampIndex(timestamps, change.position.x, size.width.toFloat())
+                        },
+                        onDragCancel = { selectedIdx = null }
+                    )
+                }
         ) {
             val w = size.width
             val h = size.height
@@ -528,17 +825,17 @@ fun TemperatureHistoryChart(
                 return h - (frac * h)
             }
 
-            // 40°C thermal caution line
+            // 40°C (104°F) thermal caution line
             val y40 = mapY(40.0)
             drawLine(
-                color = TempHotRed.copy(alpha = 0.45f),
+                color = semantic.tempHotRed.copy(alpha = 0.45f),
                 start = Offset(0f, y40),
                 end = Offset(w, y40),
                 strokeWidth = 1.5f,
                 pathEffect = dash
             )
 
-            // 30°C reference line
+            // 30°C (86°F) reference line
             val y30 = mapY(30.0)
             drawLine(
                 color = gridColor,
@@ -556,9 +853,26 @@ fun TemperatureHistoryChart(
             }
             drawPath(
                 path = tempPath,
-                color = TempAmber,
+                color = semantic.tempAmber,
                 style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
+
+            selectedIdx?.let { idx ->
+                points.getOrNull(idx)?.let { pt ->
+                    val sx = mapTimeX(pt.timestampMs, idx, points.size, minTs, maxTs, w)
+                    val sy = mapY(pt.temperatureC)
+                    val dotColor = if (pt.temperatureC >= 40.0) semantic.tempHotRed else semantic.tempAmber
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 1.5f,
+                        pathEffect = dash
+                    )
+                    drawCircle(color = dotColor.copy(alpha = 0.25f), radius = 11f, center = Offset(sx, sy))
+                    drawCircle(color = dotColor, radius = 5.5f, center = Offset(sx, sy))
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Row(
@@ -587,12 +901,13 @@ fun ModeBreakdownBar(
     fullPluggedMs: Long,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val total = (dischargeMs + idleMs + chargingMs + fullPluggedMs).coerceAtLeast(1L)
     val segments = listOf(
-        Triple(stringResource(R.string.mode_discharging), dischargeMs, DischargingCoral),
-        Triple(stringResource(R.string.mode_idle), idleMs, IdleIndigo),
-        Triple(stringResource(R.string.mode_charging), chargingMs, ChargingGreen),
-        Triple(stringResource(R.string.mode_full_plugged), fullPluggedMs, FullTeal)
+        Triple(stringResource(R.string.mode_discharging), dischargeMs, semantic.discharging),
+        Triple(stringResource(R.string.mode_idle), idleMs, semantic.idle),
+        Triple(stringResource(R.string.mode_charging), chargingMs, semantic.charging),
+        Triple(stringResource(R.string.mode_full_plugged), fullPluggedMs, semantic.full)
     )
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -657,6 +972,7 @@ fun BatteryHealthTrendChart(
     designCapacityMah: Int,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val displayPoints = remember(points) { downsampleEvenly(points, maxPoints = 40) }
     if (displayPoints.size < 2) return
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
@@ -687,7 +1003,7 @@ fun BatteryHealthTrendChart(
             Text(
                 text = "${FormatUtils.formatMah(capacities.minOrNull())} – ${FormatUtils.formatMah(capacities.maxOrNull())}",
                 style = MaterialTheme.typography.labelMedium,
-                color = FullTeal
+                color = semantic.full
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -704,7 +1020,6 @@ fun BatteryHealthTrendChart(
                 return h - (frac * h)
             }
 
-            // Nominal design capacity reference line
             val designY = mapY(designDouble)
             drawLine(
                 color = gridColor.copy(alpha = 0.8f),
@@ -722,14 +1037,14 @@ fun BatteryHealthTrendChart(
             }
             drawPath(
                 path = linePath,
-                color = FullTeal,
+                color = semantic.full,
                 style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             displayPoints.forEachIndexed { idx, pt ->
                 val x = mapTimeX(pt.timestampMs, idx, displayPoints.size, minTs, maxTs, w)
                 val y = mapY(pt.estimatedCapacityMah)
                 drawCircle(
-                    color = FullTeal,
+                    color = semantic.full,
                     radius = 4.5f,
                     center = Offset(x, y)
                 )
@@ -782,11 +1097,16 @@ internal fun buildChargingCurvePoints(samples: List<BatterySampleEntity>): List<
 @Composable
 fun ChargingCurveChart(
     samples: List<BatterySampleEntity>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 ) {
+    val semantic = LocalVoltLogColors.current
     val curvePoints = remember(samples) { buildChargingCurvePoints(samples) }
+    val levels = remember(curvePoints) { curvePoints.map { it.levelPercent } }
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val crosshairColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    var selectedIdx by remember(curvePoints) { mutableStateOf<Int?>(null) }
 
     if (curvePoints.size < 2) {
         Box(
@@ -821,27 +1141,58 @@ fun ChargingCurveChart(
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            val maxShort = stringResource(R.string.label_max_short)
-            Text(
-                text = "$maxShort ${FormatUtils.formatAbsWatts(peakPowerW)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = ChargingGreen
-            )
-            Text(
-                text = "$maxShort ${FormatUtils.formatTempC(curvePoints.maxOf { it.avgTempC })}",
-                style = MaterialTheme.typography.labelMedium,
-                color = TempAmber
-            )
+        val inspected = selectedIdx?.let { curvePoints.getOrNull(it) }
+        ChartHeaderSlot {
+            if (inspected != null) {
+                ScrubReadoutBanner(
+                    text = "${inspected.levelPercent}% • ${FormatUtils.formatAbsWatts(inspected.avgPowerW)} • ${FormatUtils.formatTemp(inspected.avgTempC, temperatureUnit)}",
+                    accentColor = semantic.charging,
+                    onClear = { selectedIdx = null }
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val maxShort = stringResource(R.string.label_max_short)
+                    Text(
+                        text = "$maxShort ${FormatUtils.formatAbsWatts(peakPowerW)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.charging
+                    )
+                    Text(
+                        text = "$maxShort ${FormatUtils.formatTemp(curvePoints.maxOf { it.avgTempC }, temperatureUnit)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.tempAmber
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(160.dp)
+                .pointerInput(levels) {
+                    detectTapGestures { offset ->
+                        val hit = findNearestLevelIndex(levels, offset.x, size.width.toFloat())
+                        selectedIdx = if (selectedIdx == hit) null else hit
+                    }
+                }
+                .pointerInput(levels) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            selectedIdx = findNearestLevelIndex(levels, offset.x, size.width.toFloat())
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            selectedIdx = findNearestLevelIndex(levels, change.position.x, size.width.toFloat())
+                        },
+                        onDragCancel = { selectedIdx = null }
+                    )
+                }
         ) {
             val w = size.width
             val h = size.height
@@ -859,7 +1210,6 @@ fun ChargingCurveChart(
                 return h - frac * h
             }
 
-            // Horizontal reference gridlines
             listOf(0.25f, 0.5f, 0.75f).forEach { f ->
                 drawLine(
                     color = gridColor,
@@ -869,11 +1219,10 @@ fun ChargingCurveChart(
                 )
             }
 
-            // 80% CC -> CV taper milestone vertical marker
             if (80 in minLevel..maxLevel) {
                 val x80 = mapX(80)
                 drawLine(
-                    color = FullTeal.copy(alpha = 0.7f),
+                    color = semantic.full.copy(alpha = 0.7f),
                     start = Offset(x80, 0f),
                     end = Offset(x80, h),
                     strokeWidth = 2f,
@@ -906,18 +1255,35 @@ fun ChargingCurveChart(
 
             drawPath(
                 path = powerFillPath,
-                color = ChargingGreen.copy(alpha = 0.14f)
+                color = semantic.charging.copy(alpha = 0.14f)
             )
             drawPath(
                 path = powerPath,
-                color = ChargingGreen,
+                color = semantic.charging,
                 style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
             drawPath(
                 path = tempPath,
-                color = TempAmber,
+                color = semantic.tempAmber,
                 style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
+
+            selectedIdx?.let { idx ->
+                curvePoints.getOrNull(idx)?.let { pt ->
+                    val sx = mapX(pt.levelPercent)
+                    val py = mapPowerY(pt.avgPowerW)
+                    val ty = mapTempY(pt.avgTempC)
+                    drawLine(
+                        color = crosshairColor,
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 1.5f,
+                        pathEffect = dash
+                    )
+                    drawCircle(color = semantic.charging, radius = 5.5f, center = Offset(sx, py))
+                    drawCircle(color = semantic.tempAmber, radius = 4.5f, center = Offset(sx, ty))
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Row(
@@ -933,7 +1299,7 @@ fun ChargingCurveChart(
                 Text(
                     text = "80% CC/CV",
                     style = MaterialTheme.typography.labelMedium,
-                    color = FullTeal
+                    color = semantic.full
                 )
             }
             Text(

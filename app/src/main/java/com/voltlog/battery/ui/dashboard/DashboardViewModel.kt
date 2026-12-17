@@ -17,6 +17,7 @@ import com.voltlog.battery.domain.BatteryEtaEstimate
 import com.voltlog.battery.domain.BatteryHealthEstimator
 import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
+import com.voltlog.battery.domain.ReviewPromptPolicy
 import com.voltlog.battery.domain.SinceLastChargeCalculator
 import com.voltlog.battery.domain.SinceLastChargeStats
 import com.voltlog.battery.monitor.BatteryMonitorService
@@ -53,7 +54,8 @@ data class DashboardUiState(
     val liveRatePercentPerHour: Double? = null,
     val estimatedCapacityMah: Double? = null,
     val eta: BatteryEtaEstimate = BatteryEtaEstimate(null, null, null),
-    val sinceLastCharge: SinceLastChargeStats? = null
+    val sinceLastCharge: SinceLastChargeStats? = null,
+    val showReviewPrompt: Boolean = false
 )
 
 class DashboardViewModel(
@@ -178,11 +180,30 @@ class DashboardViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
+    private val reviewEligibilityFlow = combine(
+        batteryRepository.observeCompletedSessionCount(),
+        batteryRepository.observeBenchmarkCount()
+    ) { completedSessions, savedBenchmarks ->
+        completedSessions to savedBenchmarks
+    }
+
     val uiState: StateFlow<DashboardUiState> = combine(
         coreLiveFlow,
-        sotStatsFlow
-    ) { base, sot ->
-        base.copy(sinceLastCharge = sot)
+        sotStatsFlow,
+        reviewEligibilityFlow
+    ) { base, sot, (completedSessions, savedBenchmarks) ->
+        val showReview = ReviewPromptPolicy.shouldShow(
+            onboardingCompleted = base.settings.onboardingCompleted,
+            alreadyDismissed = base.settings.reviewPromptDismissed,
+            firstLaunchTimestampMs = base.settings.firstLaunchTimestampMs,
+            nowMs = System.currentTimeMillis(),
+            completedSessionCount = completedSessions,
+            savedBenchmarkCount = savedBenchmarks
+        )
+        base.copy(
+            sinceLastCharge = sot,
+            showReviewPrompt = showReview
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(2_000L),
@@ -208,6 +229,18 @@ class DashboardViewModel(
     fun dismissInterruptionBanner() {
         viewModelScope.launch {
             settingsRepository.setLastInterruptionTimestampMs(0L)
+        }
+    }
+
+    fun dismissBatteryOptBanner() {
+        viewModelScope.launch {
+            settingsRepository.setBatteryOptBannerDismissed(true)
+        }
+    }
+
+    fun dismissReviewPrompt() {
+        viewModelScope.launch {
+            settingsRepository.setReviewPromptDismissed(true)
         }
     }
 

@@ -1,14 +1,54 @@
 package com.voltlog.battery.ui.theme
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Semantic telemetry palette (consistent across Material You & fallback themes)
+// Semantic telemetry palette for Dark / OLED Black themes (WCAG AA >= 4.5:1 on dark cards & pills)
 val ChargingGreen = Color(0xFF2EE59D)
 val DischargingCoral = Color(0xFFFF7A59)
 val IdleIndigo = Color(0xFF7B9CFF)
 val FullTeal = Color(0xFF38BDF8)
 val TempAmber = Color(0xFFFFB74D)
-val TempHotRed = Color(0xFFEF5350)
+val TempHotRed = Color(0xFFFF6B6B)
+
+// Semantic telemetry palette for Light theme (WCAG AA >= 4.5:1 on light cards & 16%-tinted pills)
+val ChargingGreenLight = Color(0xFF006140)
+val DischargingCoralLight = Color(0xFFA62B0E)
+val IdleIndigoLight = Color(0xFF2D46A3)
+val FullTealLight = Color(0xFF00558E)
+val TempAmberLight = Color(0xFF854500)
+val TempHotRedLight = Color(0xFFA81919)
+
+@Immutable
+data class VoltLogSemanticColors(
+    val charging: Color,
+    val discharging: Color,
+    val idle: Color,
+    val full: Color,
+    val tempAmber: Color,
+    val tempHotRed: Color
+)
+
+val DarkVoltLogSemanticColors = VoltLogSemanticColors(
+    charging = ChargingGreen,
+    discharging = DischargingCoral,
+    idle = IdleIndigo,
+    full = FullTeal,
+    tempAmber = TempAmber,
+    tempHotRed = TempHotRed
+)
+
+val LightVoltLogSemanticColors = VoltLogSemanticColors(
+    charging = ChargingGreenLight,
+    discharging = DischargingCoralLight,
+    idle = IdleIndigoLight,
+    full = FullTealLight,
+    tempAmber = TempAmberLight,
+    tempHotRed = TempHotRedLight
+)
+
+val LocalVoltLogColors = staticCompositionLocalOf { DarkVoltLogSemanticColors }
 
 // Dark fallback Material 3 palette (OLED-friendly deep slate)
 val DarkBackground = Color(0xFF0B1117)

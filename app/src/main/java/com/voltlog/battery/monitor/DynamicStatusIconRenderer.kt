@@ -5,15 +5,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.data.model.TemperatureUnit
+import com.voltlog.battery.ui.components.FormatUtils
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Renders lightweight monochrome status bar icons (e.g. live mA, W, or °C) for the persistent
+ * Renders lightweight monochrome status bar icons (e.g. live mA, W, or °C/°F) for the persistent
  * notification, caching the most recent bitmap so unchanged readings never reallocate.
  */
 object DynamicStatusIconRenderer {
@@ -26,10 +29,11 @@ object DynamicStatusIconRenderer {
 
     fun render(
         reading: LiveBatteryReading?,
-        mode: StatusIconMode
+        mode: StatusIconMode,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
     ): IconCompat? {
         if (mode == StatusIconMode.BATTERY || reading == null) return null
-        val (topLine, bottomLine) = formatIconLines(reading, mode) ?: return null
+        val (topLine, bottomLine) = formatIconLines(reading, mode, temperatureUnit) ?: return null
         val key = "${mode.name}|$topLine|$bottomLine"
 
         synchronized(cacheLock) {
@@ -49,11 +53,12 @@ object DynamicStatusIconRenderer {
     }
 
     /**
-     * Pure formatting helper kept public/internal for unit testing on the JVM.
+     * Pure formatting helper kept internal for unit testing on the JVM.
      */
     internal fun formatIconLines(
         reading: LiveBatteryReading?,
-        mode: StatusIconMode
+        mode: StatusIconMode,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
     ): Pair<String, String>? {
         if (reading == null || mode == StatusIconMode.BATTERY) return null
 
@@ -88,14 +93,16 @@ object DynamicStatusIconRenderer {
             StatusIconMode.TEMPERATURE_C -> {
                 val tempC = reading.temperatureC
                 if (!tempC.isFinite()) return null
-                val rounded = tempC.roundToInt()
-                "$rounded°" to "C"
+                when (temperatureUnit) {
+                    TemperatureUnit.CELSIUS -> "${tempC.roundToInt()}°" to "C"
+                    TemperatureUnit.FAHRENHEIT -> "${FormatUtils.celsiusToFahrenheit(tempC).roundToInt()}°" to "F"
+                }
             }
         }
     }
 
     private fun renderTwoLineBitmap(topLine: String, bottomLine: String): Bitmap {
-        val bitmap = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(ICON_SIZE_PX, ICON_SIZE_PX)
         val canvas = Canvas(bitmap)
 
         val topTextSize = when {

@@ -62,8 +62,16 @@
     <string name="metric_eta_empty">Atlikušais laiks</string>
     <string name="chart_live_current_title">Reāllaika strāvas līkne (mA)</string>
     <string name="chart_live_hint">Zaļš = uzlāde (+mA) • Oranžs = izlāde (-mA)</string>
+    <string name="chart_sampling_live">Nolasa reāllaika strāvu…</string>
+    <string name="chart_inspect_hint">Pieskaries vai velc pa grafiku detaļām</string>
     <string name="banner_battery_opt_title">Neierobežota darbība fonā</string>
     <string name="banner_battery_opt_desc">Lai Android nepārtrauktu nakts dīkstāves logošanu, ieteicams iestatīt baterijas režīmu uz Neierobežots.</string>
+    <string name="oem_battery_tip_pixel">Pixel / Android: Lietotnes baterijas lietojums → Atļaut darbību fonā → Neierobežots.</string>
+    <string name="oem_battery_tip_samsung">Samsung One UI: Akumulators → Neierobežots.</string>
+    <string name="oem_battery_tip_xiaomi">Xiaomi / HyperOS / MIUI: Akumulatora taupītājs → Bez ierobežojumiem (+ Autostart).</string>
+    <string name="oem_battery_tip_oneplus">OnePlus / OPPO / Realme: Akumulatora lietojums → Atļaut darbību fonā.</string>
+    <string name="oem_battery_tip_asus">ASUS: Baterija → Neierobežots (+ atļaut Auto-start).</string>
+    <string name="oem_battery_tip_generic">Padoms: Lietotnes info → Baterija → Neierobežots.</string>
     <string name="action_open_settings">Atvērt</string>
     <string name="sensor_unavailable">Nav pieejams</string>
     <string name="power_note_pixel">Jauda aprēķināta no baterijas šūnas sprieguma un strāvas (V × I).</string>
@@ -85,12 +93,13 @@
     <string name="label_deep_sleep">Dziļais miegs</string>
     <string name="label_max_temp">Maks. temp.</string>
     <string name="label_max_short">maks.</string>
+    <string name="label_min_short">min.</string>
     <string name="label_avg_short">vid.</string>
     <string name="label_total_time">Kopējais laiks</string>
     <string name="label_sessions_count">Sesijas</string>
     <string name="chart_level_title">Uzlādes līmenis (%)</string>
     <string name="chart_current_power_title">Strāva un jauda laikā</string>
-    <string name="chart_temp_title">Temperatūra (°C)</string>
+    <string name="chart_temp_title">Temperatūra (%1$s)</string>
     <string name="chart_mode_breakdown">Laika sadalījums pa režīmiem</string>
     <string name="chart_insufficient_data">Nepietiek derīgu paraugu grafikam.</string>
     <string name="empty_analytics">Vēl nav pietiekami daudz ierakstītu datu izvēlētajam periodam. Ieslēdz fona logošanu sākumekrānā.</string>
@@ -107,6 +116,10 @@
     <string name="label_voltage_range">Spriegums</string>
     <string name="label_recent_samples">Ierakstītie mērījumi</string>
     <string name="action_back">Atpakaļ</string>
+    <string name="session_loading">Ielādē sesiju…</string>
+    <string name="session_not_found">Sesija vairs nav pieejama.</string>
+    <string name="session_delete_title">Dzēst šo sesiju?</string>
+    <string name="session_delete_message">Tiks neatgriezeniski dzēsta šī sesija un visi tās mērījumi.</string>
 
     <!-- Settings -->
     <string name="settings_title">Iestatījumi un eksports</string>
@@ -124,14 +137,15 @@
     <string name="export_success">Fails veiksmīgi saglabāts / sagatavots kopīgošanai.</string>
     <string name="export_empty">Nav datu, ko eksportēt.</string>
     <string name="export_error">Eksporta kļūda</string>
+    <string name="export_in_progress">Sagatavo eksportu…</string>
 
-    <string name="section_calibration">Sensoru kalibrēšana (Pixel / OEM)</string>
+    <string name="section_calibration">Sensoru kalibrēšana un specifikācija</string>
     <string name="setting_sign_mode">Strāvas zīmes režīms</string>
     <string name="sign_auto">Automātisks</string>
     <string name="sign_standard">Standarta (+ uzlāde)</string>
-    <string name="sign_inverted">Invertēts (Pixel)</string>
+    <string name="sign_inverted">Invertēts (- uzlāde)</string>
     <string name="setting_unit_mode">Strāvas mērvienība</string>
-    <string name="unit_microamps">μA (standarts / Pixel)</string>
+    <string name="unit_microamps">μA (Android standarts)</string>
     <string name="unit_milliamps">mA (vecākas ierīces)</string>
     <string name="setting_design_capacity">Nominālā ietilpība (mAh)</string>
     <string name="action_save">Saglabāt</string>
@@ -141,8 +155,16 @@
     <string name="section_logging">Logošanas iestatījumi</string>
     <string name="setting_interval">Mērījumu intervāls (ekrāns iesl./uzlāde)</string>
     <string name="setting_retention">Datu glabāšanas ilgums</string>
-    <string name="retention_days">%1$d dienas</string>
-    <string name="interval_seconds">%1$d sek.</string>
+    <plurals name="retention_days">
+        <item quantity="zero">%1$d dienas</item>
+        <item quantity="one">%1$d diena</item>
+        <item quantity="other">%1$d dienas</item>
+    </plurals>
+    <plurals name="interval_seconds">
+        <item quantity="zero">%1$d sek.</item>
+        <item quantity="one">%1$d sek.</item>
+        <item quantity="other">%1$d sek.</item>
+    </plurals>
     <string name="setting_clear_data">Dzēst visus ierakstītos datus</string>
     <string name="dialog_clear_title">Dzēst vēsturi?</string>
     <string name="dialog_clear_message">Tiks neatgriezeniski dzēsti visi saglabātie paraugi un sesijas.</string>
@@ -172,11 +194,22 @@
     <string name="alert_low_battery_title">Zems baterijas līmenis (%1$d%%)</string>
     <string name="alert_low_battery_body">Baterija nokritusies līdz %1$d%% vai zemāk.</string>
     <string name="alert_high_temp_title">Augsta baterijas temperatūra (%1$s)</string>
-    <string name="alert_high_temp_body">Baterija pārsniedza %1$d °C slieksni. Ļauj ierīcei atdzist.</string>
+    <string name="alert_high_temp_body_formatted">Baterija pārsniedza %1$s slieksni. Ļauj ierīcei atdzist.</string>
     <string name="alert_cold_charge_title">Aukstas uzlādes brīdinājums (%1$s)</string>
-    <string name="alert_cold_charge_body">Uzlāde zem 5 °C rada litija pārklājuma un neatgriezeniska nolietojuma risku.</string>
+    <string name="alert_cold_charge_body_formatted">Uzlāde zem %1$s rada litija pārklājuma un neatgriezeniska nolietojuma risku.</string>
     <string name="alert_thermal_throttle_title">Konstatēts termālais throttling</string>
     <string name="alert_thermal_throttle_body">Sistēma ziņo par spēcīgu termālo ierobežojumu pie %1$s.</string>
+    <string name="alert_test_button">Sūtīt testa brīdinājumu</string>
+    <string name="alert_test_title">VoltLog testa brīdinājums</string>
+    <string name="alert_test_body">Baterijas brīdinājumi šajā ierīcē darbojas pareizi.</string>
+    <string name="alert_test_sent">Testa brīdinājums nosūtīts.</string>
+    <string name="alert_test_blocked">Paziņojumi vai Baterijas brīdinājumu kanāls Android iestatījumos ir izslēgts.</string>
+    <string name="alert_prereq_notif_title">Paziņojumi ir izslēgti</string>
+    <string name="alert_prereq_notif_desc">Atļauj paziņojumus, lai uzlādes limita un temperatūras signāli sasniegtu tevi.</string>
+    <string name="alert_prereq_channel_title">Brīdinājumu kanāls ir izslēgts</string>
+    <string name="alert_prereq_channel_desc">Ieslēdz Baterijas brīdinājumu paziņojumu kanālu Android iestatījumos, lai signāli tevi sasniegtu.</string>
+    <string name="alert_prereq_service_title">Fona logošana ir apturēta</string>
+    <string name="alert_prereq_service_desc">Ieslēdz fona monitoringu, lai gudrie brīdinājumi varētu uzraudzīt bateriju nepārtraukti.</string>
     <string name="thermal_nominal">Normāla</string>
     <string name="thermal_warm">Silta</string>
     <string name="thermal_throttling">Throttling</string>
@@ -188,7 +221,7 @@
     <string name="setting_charge_alarm_desc">Paziņo vienreiz, kad uzlāde sasniedz izvēlēto limitu (ar histerēzi)</string>
     <string name="setting_low_battery_alarm">Zema līmeņa brīdinājums</string>
     <string name="setting_high_temp_alarm">Augstas temperatūras brīdinājums</string>
-    <string name="setting_cold_charge_warning">Aukstas uzlādes brīdinājums (≤ 5 °C)</string>
+    <string name="setting_cold_charge_warning">Aukstas uzlādes brīdinājums (≤ %1$s)</string>
     <string name="setting_cold_charge_desc">Brīdina par litija pārklājuma risku, lādējot aukstumā</string>
     <string name="setting_thermal_throttle_alert">Termālā throttling brīdinājums</string>
     <string name="setting_thermal_throttle_desc">Brīdina, kad Android ziņo par Severe vai Critical termālo statusu</string>
@@ -198,7 +231,11 @@
     <string name="health_measured_capacity">Izmērītā ietilpība</string>
     <string name="health_wear_cycles_30d">Ķīmiskais nolietojums (30d)</string>
     <string name="health_wear_cycles_value">%1$.2f cikli</string>
-    <string name="health_qualifying_sessions">Kalibrēts no %1$d sesijām (kopā %2$d%%)</string>
+    <plurals name="health_qualifying_sessions">
+        <item quantity="zero">Kalibrēts no %1$d sesijām (kopā %2$d%%)</item>
+        <item quantity="one">Kalibrēts no %1$d sesijas (kopā %2$d%%)</item>
+        <item quantity="other">Kalibrēts no %1$d sesijām (kopā %2$d%%)</item>
+    </plurals>
     <string name="health_insufficient_hint" formatted="false">Pabeidz vismaz vienu uzlādes sesiju ≥ 15% ar aktīvu fona logošanu, lai aprēķinātu patieso mAh ietilpību.</string>
     <string name="health_confidence_insufficient">Nepietiek datu</string>
     <string name="health_confidence_low">Zema ticamība</string>
@@ -241,7 +278,7 @@
     <string name="status_icon_battery">Baterijas ikona</string>
     <string name="status_icon_current">Strāva (mA)</string>
     <string name="status_icon_power">Jauda (W)</string>
-    <string name="status_icon_temp">Temp. (°C)</string>
+    <string name="status_icon_temp">Temp. (%1$s)</string>
 
     <!-- Per-App Drain Attribution -->
     <string name="section_app_drain">Patēriņš pa aplikācijām</string>
@@ -312,8 +349,8 @@
     <string name="benchmark_delta_stability">Stabilitātes Δ</string>
     <string name="benchmark_delta_temp">Sasilšanas Δ</string>
     <string name="benchmark_export_csv">Eksportēt testus (CSV)</string>
-    <string name="chart_cc_cv_title" formatted="false">CC/CV uzlādes līkne (% → W un °C)</string>
-    <string name="chart_cc_cv_subtitle" formatted="false">Zaļš = jauda (W) • Dzeltens = temp. (°C) • Raustīta = 80% robeža</string>
+    <string name="chart_cc_cv_title">CC/CV uzlādes līkne (%% → W un %1$s)</string>
+    <string name="chart_cc_cv_subtitle">Zaļš = jauda (W) • Dzeltens = temp. (%1$s) • Raustīta = 80%% robeža</string>
 
     <!-- Shareable OLED Report Card -->
     <string name="action_share_report_card">Dalīties ar atskaiti</string>
@@ -369,8 +406,35 @@
     <string name="setting_live_charging_desc" formatted="false">Rāda segmentētu 0–80% / 80–100% uzlādes joslu bloķēšanas ekrānā un statusa joslas čipā</string>
     <string name="setting_live_charging_promo_settings">Atļaut Live Updates sistēmas iestatījumos</string>
     <string name="setting_floating_hud">Peldošais jaudas un temp. HUD</string>
-    <string name="setting_floating_hud_desc">Brīvprātīgs caurspīdīgs indikators (W un °C) virs spēlēm vai kameras. Automātiski paslēpjas, izslēdzot ekrānu.</string>
+    <string name="setting_floating_hud_desc">Brīvprātīgs caurspīdīgs indikators (W un %1$s) virs spēlēm vai kameras. Automātiski paslēpjas, izslēdzot ekrānu.</string>
     <string name="setting_floating_hud_passthrough">Caurklikšķināms režīms (spēlēm/kamerai)</string>
     <string name="setting_floating_hud_passthrough_desc">Visi pieskārieni iet cauri HUD. Izslēdz jebkurā brīdī ar paziņojuma pogu Izslēgt HUD.</string>
     <string name="setting_floating_hud_permission">Piešķirt pārklājuma atļauju</string>
+
+    <!-- Temperature Units -->
+    <string name="setting_temperature_unit">Temperatūras mērvienība</string>
+    <string name="temp_unit_celsius">Celsijs (°C)</string>
+    <string name="temp_unit_fahrenheit">Fārenheits (°F)</string>
+
+    <!-- Respectful Play Store Rating & Feedback -->
+    <string name="review_card_title">Patīk VoltLog?</string>
+    <string name="review_card_desc" formatted="false">VoltLog ir 100% bezsaistē un bez reklāmām. Īss vērtējums palīdz citiem entuziastiem to atrast — vai arī dod ziņu, ko varam uzlabot.</string>
+    <string name="review_action_rate">Novērtēt Play</string>
+    <string name="review_action_feedback">Atsauksme</string>
+    <string name="review_action_later">Paslēpt</string>
+
+    <!-- About, Privacy & Support -->
+    <string name="section_about">Par aplikāciju un privātumu</string>
+    <string name="about_version_format">VoltLog v%1$s (laid. %2$d)</string>
+    <string name="about_offline_badge" formatted="false">100% bezsaistē • Nav interneta atļaujas • Bez reklāmām</string>
+    <string name="about_privacy_button">Privātuma politika</string>
+    <string name="about_privacy_title">Privātuma un datu solījums</string>
+    <string name="about_privacy_body" formatted="false">• Nav INTERNET atļaujas — VoltLog tehniski nespēj nosūtīt datus ārpus tavas ierīces.\n• Bez analītikas, izsekošanas, reklāmu SDK vai lietotāju kontiem.\n• Visi baterijas mērījumi, sesijas, lādētāju testi un iestatījumi tiek glabāti tikai lokāli tavā telefonā (SQLite un DataStore).\n• Papildu atļaujas (Usage Access, Peldošais HUD, Android 16+ Live Updates) ir brīvprātīgas un darbojas 100% lokāli.\n• Jebkurā brīdī vari eksportēt vai pilnībā dzēst visus datus sadaļā Iestatījumi.</string>
+    <string name="about_privacy_web">Atvērt pilnu politiku</string>
+    <string name="about_copy_diagnostics">Kopēt diagnostikas kopsavilkumu</string>
+    <string name="about_diagnostics_copied">Diagnostikas kopsavilkums nokopēts starpliktuvē.</string>
+    <string name="about_rate_play">Novērtēt Google Play</string>
+    <string name="about_send_feedback">Ziņot par kļūdu / atsauksme</string>
+    <string name="action_open_link_failed">Nav lietotnes, ar kuru atvērt šo saiti.</string>
+    <string name="chart_clear_selection">Notīrīt</string>
 </resources>

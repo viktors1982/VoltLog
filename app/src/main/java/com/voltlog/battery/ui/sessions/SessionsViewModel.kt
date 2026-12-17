@@ -9,6 +9,7 @@ import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.local.BatterySessionEntity
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class SessionListItem(
     val session: BatterySessionEntity,
@@ -27,14 +29,17 @@ data class SessionListItem(
 
 data class SessionsUiState(
     val selectedFilter: SessionMode? = null,
-    val items: List<SessionListItem> = emptyList()
+    val items: List<SessionListItem> = emptyList(),
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 )
 
 data class SessionDetailUiState(
+    val isLoaded: Boolean = false,
     val session: BatterySessionEntity? = null,
     val metrics: SessionComputedMetrics? = null,
     val chartSamples: List<BatterySampleEntity> = emptyList(),
-    val recentSamples: List<BatterySampleEntity> = emptyList()
+    val recentSamples: List<BatterySampleEntity> = emptyList(),
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 )
 
 class SessionsViewModel(
@@ -61,7 +66,8 @@ class SessionsViewModel(
         }
         SessionsUiState(
             selectedFilter = filter,
-            items = items
+            items = items,
+            temperatureUnit = settings.temperatureUnit
         )
     }.stateIn(
         scope = viewModelScope,
@@ -73,6 +79,22 @@ class SessionsViewModel(
         selectedFilter.value = mode
     }
 
+    fun deleteCompletedSession(
+        sessionId: Long,
+        onDeleted: () -> Unit = {},
+        onNotDeleted: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val deleted = runCatching { batteryRepository.deleteCompletedSession(sessionId) }
+                .getOrDefault(false)
+            if (deleted) {
+                onDeleted()
+            } else {
+                onNotDeleted()
+            }
+        }
+    }
+
     fun observeSessionDetail(sessionId: Long): Flow<SessionDetailUiState> {
         return combine(
             batteryRepository.observeSessionById(sessionId),
@@ -81,12 +103,14 @@ class SessionsViewModel(
             settingsRepository.settingsFlow
         ) { session, chartSamples, recentSamples, settings ->
             SessionDetailUiState(
+                isLoaded = true,
                 session = session,
                 metrics = session?.let {
                     BatteryAnalyticsEngine.computeSessionMetrics(it, settings.designCapacityMah)
                 },
                 chartSamples = chartSamples,
-                recentSamples = recentSamples
+                recentSamples = recentSamples,
+                temperatureUnit = settings.temperatureUnit
             )
         }
     }

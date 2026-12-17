@@ -1,13 +1,15 @@
 package com.voltlog.battery.ui.settings
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,16 +32,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -52,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,10 +73,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,22 +88,27 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.voltlog.battery.BuildConfig
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.data.model.TemperatureUnit
+import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.FloatingHudOverlay
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
+import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
+import com.voltlog.battery.ui.components.temperatureUnitLabel
 import com.voltlog.battery.ui.components.themeModeLabel
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import com.voltlog.battery.util.AppLanguage
 import com.voltlog.battery.util.AppLocaleManager
+import com.voltlog.battery.util.OemBatteryGuide
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -101,6 +118,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onReplayOnboarding: () -> Unit = {}
 ) {
+    val semantic = LocalVoltLogColors.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -113,14 +131,19 @@ fun SettingsScreen(
     var canDrawOverlays by remember {
         mutableStateOf(FloatingHudOverlay.canDrawOverlays(context))
     }
-    var pendingEnableHudAfterPermission by remember { mutableStateOf(false) }
+    var pendingEnableHudAfterPermission by rememberSaveable { mutableStateOf(false) }
     var canPostLiveUpdates by remember {
         mutableStateOf(checkCanPostPromotedNotifications(context))
     }
+    var alertDeliveryStatus by remember {
+        mutableStateOf(BatteryMonitorService.checkAlertDeliveryStatus(context))
+    }
+    var pendingTestAlertAfterPermission by rememberSaveable { mutableStateOf(false) }
     var capacityInput by remember(state.settings.designCapacityMah) {
         mutableStateOf(state.settings.designCapacityMah.toString())
     }
-    var showClearDialog by remember { mutableStateOf(false) }
+    var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
 
     val successMsg = stringResource(R.string.export_success)
     val emptyMsg = stringResource(R.string.export_empty)
@@ -128,11 +151,60 @@ fun SettingsScreen(
     val savedMsg = stringResource(R.string.setting_saved)
     val clearedMsg = stringResource(R.string.data_cleared)
     val copiedMsg = stringResource(R.string.copied_to_clipboard)
+    val diagnosticsCopiedMsg = stringResource(R.string.about_diagnostics_copied)
+    val testAlertSentMsg = stringResource(R.string.alert_test_sent)
+    val testAlertBlockedMsg = stringResource(R.string.alert_test_blocked)
+    val openSettingsLabel = stringResource(R.string.action_open_settings)
+    val openLinkFailedMsg = stringResource(R.string.action_open_link_failed)
+
+    fun showBlockedAlertSnackbar(status: BatteryMonitorService.AlertDeliveryStatus) {
+        coroutineScope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = testAlertBlockedMsg,
+                actionLabel = openSettingsLabel
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                OemBatteryGuide.openAppNotificationSettings(
+                    context = context,
+                    channelId = if (status == BatteryMonitorService.AlertDeliveryStatus.ALERT_CHANNEL_BLOCKED) {
+                        BatteryMonitorService.ALERT_CHANNEL_ID
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val updatedStatus = BatteryMonitorService.checkAlertDeliveryStatus(context)
+        alertDeliveryStatus = updatedStatus
+        val wasTesting = pendingTestAlertAfterPermission
+        pendingTestAlertAfterPermission = false
+        if (updatedStatus == BatteryMonitorService.AlertDeliveryStatus.READY) {
+            if (wasTesting) {
+                val sendResult = BatteryMonitorService.sendTestAlertNotification(context)
+                alertDeliveryStatus = sendResult
+                if (sendResult == BatteryMonitorService.AlertDeliveryStatus.READY) {
+                    coroutineScope.launch { snackbarHostState.showSnackbar(testAlertSentMsg) }
+                } else {
+                    showBlockedAlertSnackbar(sendResult)
+                }
+            }
+        } else {
+            // Permission remained denied (including permanent Android 13+ "Don't ask again")
+            // or OS/channel notifications are disabled — guide directly to System Settings.
+            showBlockedAlertSnackbar(updatedStatus)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 selectedLanguage = AppLocaleManager.getCurrentLanguage(context)
+                alertDeliveryStatus = BatteryMonitorService.checkAlertDeliveryStatus(context)
                 val nowCanDraw = FloatingHudOverlay.canDrawOverlays(context)
                 canDrawOverlays = nowCanDraw
                 if (pendingEnableHudAfterPermission && nowCanDraw) {
@@ -205,13 +277,50 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.action_delete),
-                        color = DischargingCoral
+                        color = semantic.discharging
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
                     Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = semantic.charging
+                )
+            },
+            title = { Text(text = stringResource(R.string.about_privacy_title)) },
+            text = {
+                Text(
+                    text = stringResource(R.string.about_privacy_body),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text(text = stringResource(R.string.action_dismiss))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPrivacyDialog = false
+                        if (!OemBatteryGuide.openExternalUrl(context, OemBatteryGuide.PRIVACY_POLICY_URL)) {
+                            coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                        }
+                    }
+                ) {
+                    Text(text = stringResource(R.string.about_privacy_web))
                 }
             }
         )
@@ -280,7 +389,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 0b. Appearance & Theme (OLED Pure Black / Material You / Dark / Light)
+            // 0b. Appearance, Theme & Temperature Unit
             item {
                 SectionHeader(title = stringResource(R.string.section_appearance))
                 SettingsCard {
@@ -301,13 +410,92 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    Text(
+                        text = stringResource(R.string.setting_temperature_unit),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TemperatureUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = state.settings.temperatureUnit == unit,
+                                onClick = { viewModel.setTemperatureUnit(context, unit) },
+                                label = { Text(text = temperatureUnitLabel(unit)) }
+                            )
+                        }
+                    }
                 }
             }
 
             // 1. Smart Alerts & Protection (Phase 1A)
             item {
+                val anyAlertEnabled = state.settings.chargeAlarmEnabled ||
+                    state.settings.lowBatteryAlarmEnabled ||
+                    state.settings.highTempAlarmEnabled ||
+                    state.settings.coldChargeWarningEnabled ||
+                    state.settings.thermalThrottleAlertEnabled
+                val tempUnit = state.settings.temperatureUnit
+
                 SectionHeader(title = stringResource(R.string.section_alerts))
                 SettingsCard {
+                    if (anyAlertEnabled && alertDeliveryStatus == BatteryMonitorService.AlertDeliveryStatus.PERMISSION_DENIED) {
+                        AlertPrereqCallout(
+                            title = stringResource(R.string.alert_prereq_notif_title),
+                            description = stringResource(R.string.alert_prereq_notif_desc),
+                            actionLabel = stringResource(R.string.onboarding_grant_notif),
+                            accentColor = semantic.tempAmber,
+                            onAction = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    OemBatteryGuide.openAppNotificationSettings(context)
+                                }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    } else if (anyAlertEnabled && alertDeliveryStatus == BatteryMonitorService.AlertDeliveryStatus.NOTIFICATIONS_DISABLED) {
+                        AlertPrereqCallout(
+                            title = stringResource(R.string.alert_prereq_notif_title),
+                            description = stringResource(R.string.alert_prereq_notif_desc),
+                            actionLabel = stringResource(R.string.action_open_settings),
+                            accentColor = semantic.tempAmber,
+                            onAction = { OemBatteryGuide.openAppNotificationSettings(context) }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    } else if (anyAlertEnabled && alertDeliveryStatus == BatteryMonitorService.AlertDeliveryStatus.ALERT_CHANNEL_BLOCKED) {
+                        AlertPrereqCallout(
+                            title = stringResource(R.string.alert_prereq_channel_title),
+                            description = stringResource(R.string.alert_prereq_channel_desc),
+                            actionLabel = stringResource(R.string.action_open_settings),
+                            accentColor = semantic.tempAmber,
+                            onAction = {
+                                OemBatteryGuide.openAppNotificationSettings(
+                                    context = context,
+                                    channelId = BatteryMonitorService.ALERT_CHANNEL_ID
+                                )
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    } else if (anyAlertEnabled && !state.isServiceRunning) {
+                        AlertPrereqCallout(
+                            title = stringResource(R.string.alert_prereq_service_title),
+                            description = stringResource(R.string.alert_prereq_service_desc),
+                            actionLabel = stringResource(R.string.action_start),
+                            accentColor = semantic.tempAmber,
+                            onAction = { BatteryMonitorService.start(context) }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
                     AlertSwitchRow(
                         title = stringResource(R.string.setting_charge_alarm),
                         subtitle = stringResource(R.string.setting_charge_alarm_desc),
@@ -378,7 +566,7 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = state.settings.highTempCelsius == tempC,
                                     onClick = { viewModel.setHighTempCelsius(tempC) },
-                                    label = { Text("$tempC °C") }
+                                    label = { Text(FormatUtils.formatTempThreshold(tempC, tempUnit)) }
                                 )
                             }
                         }
@@ -390,7 +578,10 @@ fun SettingsScreen(
                     )
 
                     AlertSwitchRow(
-                        title = stringResource(R.string.setting_cold_charge_warning),
+                        title = stringResource(
+                            R.string.setting_cold_charge_warning,
+                            FormatUtils.formatTempThreshold(5, tempUnit)
+                        ),
                         subtitle = stringResource(R.string.setting_cold_charge_desc),
                         checked = state.settings.coldChargeWarningEnabled,
                         onCheckedChange = { viewModel.setColdChargeWarningEnabled(it) }
@@ -407,11 +598,43 @@ fun SettingsScreen(
                         checked = state.settings.thermalThrottleAlertEnabled,
                         onCheckedChange = { viewModel.setThermalThrottleAlertEnabled(it) }
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val currentStatus = BatteryMonitorService.checkAlertDeliveryStatus(context)
+                            alertDeliveryStatus = currentStatus
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                currentStatus == BatteryMonitorService.AlertDeliveryStatus.PERMISSION_DENIED
+                            ) {
+                                pendingTestAlertAfterPermission = true
+                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                val sendResult = BatteryMonitorService.sendTestAlertNotification(context)
+                                alertDeliveryStatus = sendResult
+                                if (sendResult == BatteryMonitorService.AlertDeliveryStatus.READY) {
+                                    coroutineScope.launch { snackbarHostState.showSnackbar(testAlertSentMsg) }
+                                } else {
+                                    showBlockedAlertSnackbar(sendResult)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.alert_test_button))
+                    }
                 }
             }
 
             // 2. Dynamic Status Bar Icon (Phase 2E)
             item {
+                val tempSym = if (state.settings.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
                 SectionHeader(title = stringResource(R.string.section_status_bar))
                 SettingsCard {
                     Text(
@@ -424,16 +647,16 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val iconModes = listOf(
-                            StatusIconMode.BATTERY to R.string.status_icon_battery,
-                            StatusIconMode.CURRENT_MA to R.string.status_icon_current,
-                            StatusIconMode.POWER_W to R.string.status_icon_power,
-                            StatusIconMode.TEMPERATURE_C to R.string.status_icon_temp
+                            StatusIconMode.BATTERY to stringResource(R.string.status_icon_battery),
+                            StatusIconMode.CURRENT_MA to stringResource(R.string.status_icon_current),
+                            StatusIconMode.POWER_W to stringResource(R.string.status_icon_power),
+                            StatusIconMode.TEMPERATURE_C to stringResource(R.string.status_icon_temp, tempSym)
                         )
-                        iconModes.forEach { (mode, resId) ->
+                        iconModes.forEach { (mode, label) ->
                             FilterChip(
                                 selected = state.settings.statusIconMode == mode,
                                 onClick = { viewModel.setStatusIconMode(mode) },
-                                label = { Text(text = stringResource(resId)) }
+                                label = { Text(text = label) }
                             )
                         }
                     }
@@ -466,7 +689,7 @@ fun SettingsScreen(
                     )
                     AlertSwitchRow(
                         title = stringResource(R.string.setting_floating_hud),
-                        subtitle = stringResource(R.string.setting_floating_hud_desc),
+                        subtitle = stringResource(R.string.setting_floating_hud_desc, tempSym),
                         checked = state.settings.floatingHudEnabled && canDrawOverlays,
                         onCheckedChange = { enabled ->
                             if (enabled && !FloatingHudOverlay.canDrawOverlays(context)) {
@@ -510,6 +733,23 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (state.isExporting) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = stringResource(R.string.export_in_progress),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = semantic.charging
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { viewModel.export(context, ExportType.SAMPLES_CSV) },
@@ -686,7 +926,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = state.settings.samplingIntervalSeconds == sec,
                                 onClick = { viewModel.setSamplingIntervalSeconds(sec) },
-                                label = { Text(text = stringResource(R.string.interval_seconds, sec)) }
+                                label = { Text(text = pluralStringResource(R.plurals.interval_seconds, sec, sec)) }
                             )
                         }
                     }
@@ -704,7 +944,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = state.settings.retentionDays == days,
                                 onClick = { viewModel.setRetentionDays(days) },
-                                label = { Text(text = stringResource(R.string.retention_days, days)) }
+                                label = { Text(text = pluralStringResource(R.plurals.retention_days, days, days)) }
                             )
                         }
                     }
@@ -738,11 +978,17 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
-                        onClick = { openAppBatteryUsageSettings(context) },
+                        onClick = { OemBatteryGuide.openAppBatterySettings(context) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(text = stringResource(R.string.banner_battery_opt_title))
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(OemBatteryGuide.guidanceStringRes()),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
@@ -757,8 +1003,8 @@ fun SettingsScreen(
                         onClick = { showClearDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = DischargingCoral.copy(alpha = 0.18f),
-                            contentColor = DischargingCoral
+                            containerColor = semantic.discharging.copy(alpha = 0.16f),
+                            contentColor = semantic.discharging
                         )
                     ) {
                         Icon(
@@ -846,7 +1092,7 @@ fun SettingsScreen(
                             KeyValueRow(
                                 label = stringResource(R.string.diag_soh),
                                 value = priv.stateOfHealthPercent?.let { "$it%" } ?: "—",
-                                valueColor = ChargingGreen
+                                valueColor = semantic.charging
                             )
                         }
                         if (priv.hasBatteryStatsPermission) {
@@ -895,6 +1141,156 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val summary = OemBatteryGuide.buildDiagnosticsSummary(
+                                settings = state.settings,
+                                reading = state.liveReading,
+                                sampleCount = state.sampleCount,
+                                sessionCount = state.sessionCount
+                            )
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("VoltLog Diagnostics", summary))
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(diagnosticsCopiedMsg)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.about_copy_diagnostics))
+                    }
+                }
+            }
+
+            // 7. About, Privacy & Support
+            item {
+                SectionHeader(title = stringResource(R.string.section_about))
+                SettingsCard {
+                    Text(
+                        text = stringResource(
+                            R.string.about_version_format,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StatusPillBadge(
+                        text = stringResource(R.string.about_offline_badge),
+                        color = semantic.charging
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { showPrivacyDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Policy,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.about_privacy_button))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            if (!OemBatteryGuide.openPlayStoreListing(context)) {
+                                coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.about_rate_play))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (!OemBatteryGuide.openExternalUrl(context, OemBatteryGuide.FEEDBACK_ISSUES_URL)) {
+                                coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.about_send_feedback))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertPrereqCallout(
+    title: String,
+    description: String,
+    actionLabel: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    onAction: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = accentColor.copy(alpha = 0.14f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                FilledTonalButton(onClick = onAction) {
+                    Text(text = actionLabel)
                 }
             }
         }
@@ -953,19 +1349,6 @@ private fun SettingsCard(content: @Composable () -> Unit) {
                 .padding(16.dp)
         ) {
             content()
-        }
-    }
-}
-
-private fun openAppBatteryUsageSettings(context: Context) {
-    val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
-    }
-    runCatching {
-        context.startActivity(appDetailsIntent)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 }

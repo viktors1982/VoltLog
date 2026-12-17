@@ -27,8 +27,8 @@ android {
         applicationId = "com.voltlog.battery"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0.0"
+        versionCode = 4
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -82,6 +82,14 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    // Keep all localized string resources (EN + LV) inside every Play Store split APK
+    // so the in-app language switcher works reliably without requiring Play Feature Delivery.
+    bundle {
+        language {
+            enableSplit = false
         }
     }
 }

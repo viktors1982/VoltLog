@@ -43,6 +43,7 @@ import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogApp
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.util.AppLocaleManager
@@ -55,7 +56,8 @@ private data class WidgetSnapshot(
     val reading: LiveBatteryReading?,
     val isMonitoring: Boolean,
     val etaLabel: String?,
-    val deepSleepPercent: Double?
+    val deepSleepPercent: Double?,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 )
 
 private inline fun <T> runCatchingNonCancellation(block: () -> T): Result<T> {
@@ -152,7 +154,8 @@ class VoltLogGlanceWidget : GlanceAppWidget() {
             reading = reading,
             isMonitoring = isRunning,
             etaLabel = etaText,
-            deepSleepPercent = deepSleepPct
+            deepSleepPercent = deepSleepPct,
+            temperatureUnit = settings?.temperatureUnit ?: TemperatureUnit.CELSIUS
         )
     }
 
@@ -196,7 +199,7 @@ class VoltLogGlanceWidget : GlanceAppWidget() {
                 val sign = if (clean > 0.0) "+" else ""
                 String.format(Locale.getDefault(), "%s%.1fW", sign, clean)
             } ?: "—"
-            val t = String.format(Locale.getDefault(), "%.1f°C", reading.temperatureC)
+            val t = FormatUtils.formatTempCompact(reading.temperatureC, snapshot.temperatureUnit)
             "$w • $t"
         } else {
             context.getString(R.string.app_name)
@@ -339,7 +342,7 @@ class VoltLogGlanceWidget : GlanceAppWidget() {
                 )
                 MetricMiniColumn(
                     label = context.getString(R.string.metric_temperature),
-                    value = FormatUtils.formatTempC(reading?.temperatureC),
+                    value = FormatUtils.formatTemp(reading?.temperatureC, snapshot.temperatureUnit),
                     valueColor = GlanceTheme.colors.onSurface,
                     modifier = GlanceModifier.defaultWeight()
                 )
@@ -416,23 +419,23 @@ class VoltLogGlanceWidget : GlanceAppWidget() {
 
     private fun modeAccentColor(mode: SessionMode?) = when (mode) {
         SessionMode.CHARGING -> ColorProvider(
-            day = Color(0xFF007A52),
+            day = Color(0xFF006140),
             night = Color(0xFF2EE59D)
         )
         SessionMode.DISCHARGING_ACTIVE -> ColorProvider(
-            day = Color(0xFFD94A29),
+            day = Color(0xFFA62B0E),
             night = Color(0xFFFF7A59)
         )
         SessionMode.IDLE_SCREEN_OFF -> ColorProvider(
-            day = Color(0xFF3955B5),
+            day = Color(0xFF2D46A3),
             night = Color(0xFF7B9CFF)
         )
         SessionMode.FULL_PLUGGED -> ColorProvider(
-            day = Color(0xFF0284C7),
+            day = Color(0xFF00558E),
             night = Color(0xFF38BDF8)
         )
         null -> ColorProvider(
-            day = Color(0xFF006C4C),
+            day = Color(0xFF006140),
             night = Color(0xFF38D39F)
         )
     }

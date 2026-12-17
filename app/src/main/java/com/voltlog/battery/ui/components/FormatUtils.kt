@@ -10,16 +10,13 @@ import com.voltlog.battery.data.model.DetectedPolarity
 import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.domain.BenchmarkGrade
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.OvernightGrade
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.IdleIndigo
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.DarkVoltLogSemanticColors
+import com.voltlog.battery.ui.theme.VoltLogSemanticColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,6 +30,10 @@ object FormatUtils {
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
     private val detailTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
     private val isoDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+    fun celsiusToFahrenheit(tempC: Double): Double = (tempC * 9.0 / 5.0) + 32.0
+
+    fun celsiusDeltaToFahrenheit(deltaC: Double): Double = deltaC * 9.0 / 5.0
 
     fun formatSignedMa(ma: Double?, showPlus: Boolean = true): String {
         if (ma == null || !ma.isFinite()) return "—"
@@ -66,11 +67,47 @@ object FormatUtils {
         return String.format(Locale.getDefault(), "%.3f V", voltageMv / 1000.0)
     }
 
-    fun formatTempC(tempC: Double?): String {
+    fun formatTemp(
+        tempC: Double?,
+        unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (tempC == null || !tempC.isFinite()) return "—"
-        val clean = if (abs(tempC) < 0.05) 0.0 else tempC
-        return String.format(Locale.getDefault(), "%.1f °C", clean)
+        val converted = when (unit) {
+            TemperatureUnit.CELSIUS -> tempC
+            TemperatureUnit.FAHRENHEIT -> celsiusToFahrenheit(tempC)
+        }
+        val clean = if (abs(converted) < 0.05) 0.0 else converted
+        val suffix = if (unit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
+        return String.format(locale, "%.1f %s", clean, suffix)
     }
+
+    fun formatTempCompact(
+        tempC: Double?,
+        unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (tempC == null || !tempC.isFinite()) return "—"
+        val converted = when (unit) {
+            TemperatureUnit.CELSIUS -> tempC
+            TemperatureUnit.FAHRENHEIT -> celsiusToFahrenheit(tempC)
+        }
+        val clean = if (abs(converted) < 0.05) 0.0 else converted
+        val suffix = if (unit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
+        return String.format(locale, "%.1f%s", clean, suffix)
+    }
+
+    fun formatTempThreshold(
+        thresholdC: Int,
+        unit: TemperatureUnit = TemperatureUnit.CELSIUS
+    ): String {
+        return when (unit) {
+            TemperatureUnit.CELSIUS -> "$thresholdC °C"
+            TemperatureUnit.FAHRENHEIT -> "${celsiusToFahrenheit(thresholdC.toDouble()).roundToInt()} °F"
+        }
+    }
+
+    fun formatTempC(tempC: Double?): String = formatTemp(tempC, TemperatureUnit.CELSIUS)
 
     fun formatRatePctPerHour(rate: Double?): String {
         if (rate == null || !rate.isFinite()) return "—"
@@ -143,11 +180,20 @@ object FormatUtils {
             .format(isoDateFormatter)
     }
 
-    fun formatSignedTempDelta(deltaC: Double): String {
+    fun formatSignedTempDelta(
+        deltaC: Double,
+        unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (!deltaC.isFinite()) return "—"
-        val clean = if (abs(deltaC) < 0.05) 0.0 else deltaC
+        val converted = when (unit) {
+            TemperatureUnit.CELSIUS -> deltaC
+            TemperatureUnit.FAHRENHEIT -> celsiusDeltaToFahrenheit(deltaC)
+        }
+        val clean = if (abs(converted) < 0.05) 0.0 else converted
         val sign = if (clean > 0.0) "+" else ""
-        return String.format(Locale.getDefault(), "%s%.1f °C", sign, clean)
+        val suffix = if (unit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
+        return String.format(locale, "%s%.1f %s", sign, clean, suffix)
     }
 
     fun formatDeviceName(manufacturer: String?, model: String?): String {
@@ -161,43 +207,58 @@ object FormatUtils {
         }
     }
 
-    fun thermalColor(state: ThermalState): Color = when (state) {
-        ThermalState.NONE, ThermalState.LIGHT, ThermalState.UNKNOWN -> ChargingGreen
-        ThermalState.MODERATE -> TempAmber
-        ThermalState.SEVERE -> DischargingCoral
-        ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> TempHotRed
+    fun thermalColor(
+        state: ThermalState,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (state) {
+        ThermalState.NONE, ThermalState.LIGHT, ThermalState.UNKNOWN -> colors.charging
+        ThermalState.MODERATE -> colors.tempAmber
+        ThermalState.SEVERE -> colors.discharging
+        ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> colors.tempHotRed
     }
 
-    fun overnightGradeColor(grade: OvernightGrade): Color = when (grade) {
-        OvernightGrade.A_PLUS -> ChargingGreen
-        OvernightGrade.A -> FullTeal
-        OvernightGrade.B -> IdleIndigo
-        OvernightGrade.C -> TempAmber
-        OvernightGrade.D -> TempHotRed
+    fun overnightGradeColor(
+        grade: OvernightGrade,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (grade) {
+        OvernightGrade.A_PLUS -> colors.charging
+        OvernightGrade.A -> colors.full
+        OvernightGrade.B -> colors.idle
+        OvernightGrade.C -> colors.tempAmber
+        OvernightGrade.D -> colors.tempHotRed
     }
 
-    fun benchmarkGradeColor(grade: BenchmarkGrade): Color = when (grade) {
-        BenchmarkGrade.A_PLUS -> ChargingGreen
-        BenchmarkGrade.A -> FullTeal
-        BenchmarkGrade.B -> IdleIndigo
-        BenchmarkGrade.C -> TempAmber
-        BenchmarkGrade.D -> TempHotRed
+    fun benchmarkGradeColor(
+        grade: BenchmarkGrade,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (grade) {
+        BenchmarkGrade.A_PLUS -> colors.charging
+        BenchmarkGrade.A -> colors.full
+        BenchmarkGrade.B -> colors.idle
+        BenchmarkGrade.C -> colors.tempAmber
+        BenchmarkGrade.D -> colors.tempHotRed
     }
 
-    fun networkTypeColor(type: NetworkTransportType): Color = when (type) {
-        NetworkTransportType.WIFI -> ChargingGreen
-        NetworkTransportType.MOBILE_5G -> DischargingCoral
-        NetworkTransportType.MOBILE_4G -> IdleIndigo
-        NetworkTransportType.MOBILE_OTHER -> TempAmber
-        NetworkTransportType.OFFLINE -> FullTeal
-        NetworkTransportType.UNKNOWN -> FullTeal
+    fun networkTypeColor(
+        type: NetworkTransportType,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (type) {
+        NetworkTransportType.WIFI -> colors.charging
+        NetworkTransportType.MOBILE_5G -> colors.discharging
+        NetworkTransportType.MOBILE_4G -> colors.idle
+        NetworkTransportType.MOBILE_OTHER -> colors.tempAmber
+        NetworkTransportType.OFFLINE -> colors.full
+        NetworkTransportType.UNKNOWN -> colors.full
     }
 
-    fun modeColor(mode: SessionMode): Color = when (mode) {
-        SessionMode.CHARGING -> ChargingGreen
-        SessionMode.DISCHARGING_ACTIVE -> DischargingCoral
-        SessionMode.IDLE_SCREEN_OFF -> IdleIndigo
-        SessionMode.FULL_PLUGGED -> FullTeal
+    fun modeColor(
+        mode: SessionMode,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (mode) {
+        SessionMode.CHARGING -> colors.charging
+        SessionMode.DISCHARGING_ACTIVE -> colors.discharging
+        SessionMode.IDLE_SCREEN_OFF -> colors.idle
+        SessionMode.FULL_PLUGGED -> colors.full
     }
 }
 
@@ -268,4 +329,10 @@ fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
     AppThemeMode.DARK -> stringResource(R.string.theme_dark)
     AppThemeMode.OLED_BLACK -> stringResource(R.string.theme_oled_black)
     AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
+}
+
+@Composable
+fun temperatureUnitLabel(unit: TemperatureUnit): String = when (unit) {
+    TemperatureUnit.CELSIUS -> stringResource(R.string.temp_unit_celsius)
+    TemperatureUnit.FAHRENHEIT -> stringResource(R.string.temp_unit_fahrenheit)
 }

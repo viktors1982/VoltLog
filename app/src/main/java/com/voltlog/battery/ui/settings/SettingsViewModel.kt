@@ -14,6 +14,7 @@ import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
@@ -49,6 +50,7 @@ sealed interface ExportEvent {
 data class SettingsUiState(
     val settings: VoltLogSettings = VoltLogSettings(),
     val liveReading: LiveBatteryReading? = null,
+    val isServiceRunning: Boolean = false,
     val sampleCount: Int = 0,
     val sessionCount: Int = 0,
     val isExporting: Boolean = false,
@@ -70,12 +72,14 @@ class SettingsViewModel(
     private val coreSettingsFlow = combine(
         settingsRepository.settingsFlow,
         batteryRepository.liveReading,
+        batteryRepository.isServiceRunning,
         batteryRepository.observeSampleCount(),
         batteryRepository.observeSessionCount()
-    ) { settings, live, samples, sessions ->
+    ) { settings, live, running, samples, sessions ->
         SettingsUiState(
             settings = settings,
             liveReading = live,
+            isServiceRunning = running,
             sampleCount = samples,
             sessionCount = sessions
         )
@@ -200,6 +204,17 @@ class SettingsViewModel(
         }
     }
 
+    fun setTemperatureUnit(context: Context, unit: TemperatureUnit) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            settingsRepository.setTemperatureUnit(unit)
+            VoltLogTileService.requestRefresh(appCtx)
+            applicationScope.launch {
+                VoltLogGlanceWidget.updateIfPlaced(appCtx)
+            }
+        }
+    }
+
     fun setDualCellMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setDualCellMode(enabled)
@@ -236,6 +251,7 @@ class SettingsViewModel(
 
     fun onLanguageChanged(context: Context) {
         val appCtx = context.applicationContext
+        BatteryMonitorService.refreshLocaleIfRunning(appCtx, batteryRepository.isServiceRunning.value)
         VoltLogTileService.requestRefresh(appCtx)
         applicationScope.launch {
             VoltLogGlanceWidget.updateIfPlaced(appCtx)

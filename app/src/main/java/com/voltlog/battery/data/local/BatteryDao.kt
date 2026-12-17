@@ -259,6 +259,15 @@ interface BatteryDao {
     @Query("SELECT COUNT(*) FROM battery_sessions")
     fun observeSessionCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM battery_sessions WHERE isActive = 0")
+    fun observeCompletedSessionCount(): Flow<Int>
+
+    @Query("DELETE FROM battery_samples WHERE sessionId = :sessionId")
+    suspend fun deleteSamplesForSession(sessionId: Long): Int
+
+    @Query("DELETE FROM battery_sessions WHERE id = :sessionId AND isActive = 0")
+    suspend fun deleteCompletedSessionById(sessionId: Long): Int
+
     @Query("DELETE FROM battery_samples WHERE timestampMs < :cutoffMs")
     suspend fun deleteSamplesOlderThan(cutoffMs: Long): Int
 

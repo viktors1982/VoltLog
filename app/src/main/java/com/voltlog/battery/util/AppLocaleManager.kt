@@ -5,8 +5,10 @@ import android.app.LocaleManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.content.edit
 import java.util.Locale
 
 enum class AppLanguage(val tag: String) {
@@ -33,12 +35,18 @@ enum class AppLanguage(val tag: String) {
  *    syncs automatically with Android System Settings -> App Languages and updates both
  *    Activities and foreground Services.
  *  - Android 8–12 (API 26–32): persists selection in SharedPreferences and applies a localized
- *    Configuration context via [wrapContext].
+ *    Configuration context via [wrapContext], cleanly restoring the original system default
+ *    [Locale] when switching back to [AppLanguage.SYSTEM].
  */
 object AppLocaleManager {
 
     private const val PREFS_NAME = "voltlog_locale_prefs"
     private const val KEY_LANGUAGE_TAG = "language_tag"
+
+    private fun resolveSystemLocale(): Locale {
+        val locales = Resources.getSystem().configuration.locales
+        return if (!locales.isEmpty) locales[0] else Locale.ENGLISH
+    }
 
     fun getCurrentLanguage(context: Context): AppLanguage {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -68,10 +76,15 @@ object AppLocaleManager {
             return
         }
 
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LANGUAGE_TAG, language.tag)
-            .commit()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_LANGUAGE_TAG, language.tag)
+        }
+
+        if (language == AppLanguage.SYSTEM) {
+            Locale.setDefault(resolveSystemLocale())
+        } else {
+            Locale.setDefault(Locale.forLanguageTag(language.tag))
+        }
 
         findActivity(context)?.recreate()
     }
@@ -84,6 +97,7 @@ object AppLocaleManager {
             .getString(KEY_LANGUAGE_TAG, "")
         val language = AppLanguage.fromLanguageTag(savedTag)
         if (language == AppLanguage.SYSTEM) {
+            Locale.setDefault(resolveSystemLocale())
             return base
         }
         val locale = Locale.forLanguageTag(language.tag)

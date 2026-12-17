@@ -1,5 +1,6 @@
 package com.voltlog.battery.monitor
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.BatteryManager
@@ -190,6 +192,17 @@ class BatteryMonitorService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
+        if (intent?.action == ACTION_REFRESH_LOCALE) {
+            createNotificationChannels()
+            val running = !isStopping && container.batteryRepository.isServiceRunning.value
+            if (running) {
+                container.batteryRepository.liveReading.value?.let { updateNotification(it) }
+            } else {
+                stopSelf(startId)
+            }
+            return if (running) START_STICKY else START_NOT_STICKY
+        }
+
         if (intent?.action == ACTION_HIDE_HUD) {
             cachedSettings = cachedSettings.copy(floatingHudEnabled = false)
             floatingHudOverlay.hide()
@@ -360,9 +373,11 @@ class BatteryMonitorService : LifecycleService() {
             container.settingsRepository.settingsFlow.collect { latest ->
                 val previous = cachedSettings
                 val iconChanged = latest.statusIconMode != previous.statusIconMode
+                val tempUnitChanged = latest.temperatureUnit != previous.temperatureUnit
                 val liveUpdatesChanged = latest.liveChargingUpdatesEnabled != previous.liveChargingUpdatesEnabled
                 val hudChanged = latest.floatingHudEnabled != previous.floatingHudEnabled ||
-                    latest.floatingHudPassThrough != previous.floatingHudPassThrough
+                    latest.floatingHudPassThrough != previous.floatingHudPassThrough ||
+                    tempUnitChanged
                 val thresholdsChanged = latest.toAlertThresholds() != previous.toAlertThresholds()
                 cachedSettings = latest
                 if (!isStopping && container.batteryRepository.isServiceRunning.value) {
@@ -371,7 +386,7 @@ class BatteryMonitorService : LifecycleService() {
                         syncFloatingHud(live)
                     }
                     if (live != null) {
-                        if (iconChanged || liveUpdatesChanged || hudChanged) {
+                        if (iconChanged || liveUpdatesChanged || hudChanged || tempUnitChanged) {
                             updateNotification(live)
                         }
                         if (thresholdsChanged) {
@@ -605,7 +620,8 @@ class BatteryMonitorService : LifecycleService() {
             passThrough = settings.floatingHudPassThrough,
             posX = settings.floatingHudPosX,
             posY = settings.floatingHudPosY,
-            reading = reading
+            reading = reading,
+            temperatureUnit = settings.temperatureUnit
         )
     }
 
@@ -643,13 +659,16 @@ class BatteryMonitorService : LifecycleService() {
         }
     }
 
+    private fun localizedContext(): Context = AppLocaleManager.wrapContext(this)
+
     private fun createNotificationChannels() {
+        val localized = localizedContext()
         val monitorChannel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.notif_channel_name),
+            localized.getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = getString(R.string.notif_channel_desc)
+            description = localized.getString(R.string.notif_channel_desc)
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -658,10 +677,10 @@ class BatteryMonitorService : LifecycleService() {
 
         val liveChargingChannel = NotificationChannel(
             LIVE_CHARGING_CHANNEL_ID,
-            getString(R.string.notif_live_charging_channel_name),
+            localized.getString(R.string.notif_live_charging_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = getString(R.string.notif_live_charging_channel_desc)
+            description = localized.getString(R.string.notif_live_charging_channel_desc)
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -671,10 +690,10 @@ class BatteryMonitorService : LifecycleService() {
 
         val alertsChannel = NotificationChannel(
             ALERT_CHANNEL_ID,
-            getString(R.string.alert_channel_name),
+            localized.getString(R.string.alert_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = getString(R.string.alert_channel_desc)
+            description = localized.getString(R.string.alert_channel_desc)
             setShowBadge(true)
             enableVibration(true)
         }
@@ -682,6 +701,7 @@ class BatteryMonitorService : LifecycleService() {
     }
 
     private fun postAlertNotification(event: BatteryAlertEvent) {
+        val localized = localizedContext()
         val openAppIntent = PendingIntent.getActivity(
             this,
             100 + event.type.ordinal,
@@ -692,33 +712,36 @@ class BatteryMonitorService : LifecycleService() {
         )
 
         val reading = event.reading
-        val tempStr = String.format(Locale.getDefault(), "%.1f °C", reading.temperatureC)
+        val tempUnit = cachedSettings.temperatureUnit
+        val tempStr = FormatUtils.formatTemp(reading.temperatureC, tempUnit)
 
         val (title, body) = when (event.type) {
             BatteryAlertType.CHARGE_TARGET_REACHED -> {
                 val target = event.thresholdValue ?: reading.levelPercent
-                getString(R.string.alert_charge_target_title, reading.levelPercent) to
-                    getString(R.string.alert_charge_target_body, target)
+                localized.getString(R.string.alert_charge_target_title, reading.levelPercent) to
+                    localized.getString(R.string.alert_charge_target_body, target)
             }
 
             BatteryAlertType.LOW_BATTERY -> {
-                getString(R.string.alert_low_battery_title, reading.levelPercent) to
-                    getString(R.string.alert_low_battery_body, event.thresholdValue ?: reading.levelPercent)
+                localized.getString(R.string.alert_low_battery_title, reading.levelPercent) to
+                    localized.getString(R.string.alert_low_battery_body, event.thresholdValue ?: reading.levelPercent)
             }
 
             BatteryAlertType.HIGH_TEMPERATURE -> {
-                getString(R.string.alert_high_temp_title, tempStr) to
-                    getString(R.string.alert_high_temp_body, event.thresholdValue ?: 40)
+                val thresholdStr = FormatUtils.formatTempThreshold(event.thresholdValue ?: 40, tempUnit)
+                localized.getString(R.string.alert_high_temp_title, tempStr) to
+                    localized.getString(R.string.alert_high_temp_body_formatted, thresholdStr)
             }
 
             BatteryAlertType.COLD_CHARGING -> {
-                getString(R.string.alert_cold_charge_title, tempStr) to
-                    getString(R.string.alert_cold_charge_body)
+                val coldThresholdStr = FormatUtils.formatTempThreshold(5, tempUnit)
+                localized.getString(R.string.alert_cold_charge_title, tempStr) to
+                    localized.getString(R.string.alert_cold_charge_body_formatted, coldThresholdStr)
             }
 
             BatteryAlertType.THERMAL_THROTTLING -> {
-                getString(R.string.alert_thermal_throttle_title) to
-                    getString(R.string.alert_thermal_throttle_body, tempStr)
+                localized.getString(R.string.alert_thermal_throttle_title) to
+                    localized.getString(R.string.alert_thermal_throttle_body, tempStr)
             }
         }
 
@@ -791,23 +814,24 @@ class BatteryMonitorService : LifecycleService() {
             }
         }
 
+        val localized = localizedContext()
         val title: String
         val content: String
 
         if (reading == null) {
-            title = getString(R.string.app_name)
-            content = getString(R.string.service_running)
+            title = localized.getString(R.string.app_name)
+            content = localized.getString(R.string.service_running)
         } else {
             val modeLabel = when (reading.mode) {
-                SessionMode.CHARGING -> getString(R.string.mode_charging)
-                SessionMode.DISCHARGING_ACTIVE -> getString(R.string.mode_discharging)
-                SessionMode.IDLE_SCREEN_OFF -> getString(R.string.mode_idle)
-                SessionMode.FULL_PLUGGED -> getString(R.string.mode_full_plugged)
+                SessionMode.CHARGING -> localized.getString(R.string.mode_charging)
+                SessionMode.DISCHARGING_ACTIVE -> localized.getString(R.string.mode_discharging)
+                SessionMode.IDLE_SCREEN_OFF -> localized.getString(R.string.mode_idle)
+                SessionMode.FULL_PLUGGED -> localized.getString(R.string.mode_full_plugged)
             }
 
             if (reading.mode == SessionMode.IDLE_SCREEN_OFF) {
                 title = "$modeLabel • ${reading.levelPercent}%"
-                content = getString(R.string.notif_idle_passive)
+                content = localized.getString(R.string.notif_idle_passive)
             } else {
                 val currentText = reading.currentNowMa?.let { ma ->
                     val rounded = ma.roundToInt()
@@ -821,7 +845,7 @@ class BatteryMonitorService : LifecycleService() {
                     String.format(Locale.getDefault(), "%s%.1f W", sign, cleanW)
                 } ?: "—"
 
-                val tempText = String.format(Locale.getDefault(), "%.1f°C", reading.temperatureC)
+                val tempText = FormatUtils.formatTempCompact(reading.temperatureC, cachedSettings.temperatureUnit)
                 val voltText = String.format(Locale.getDefault(), "%.2f V", reading.voltageV)
 
                 title = "$modeLabel • ${reading.levelPercent}% • $currentText"
@@ -838,10 +862,10 @@ class BatteryMonitorService : LifecycleService() {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent)
-            .addAction(0, getString(R.string.notif_action_stop), stopIntent)
+            .addAction(0, localized.getString(R.string.notif_action_stop), stopIntent)
 
         if (hideHudIntent != null) {
-            builder.addAction(0, getString(R.string.notif_action_hide_hud), hideHudIntent)
+            builder.addAction(0, localized.getString(R.string.notif_action_hide_hud), hideHudIntent)
         }
 
         val iconMode = cachedSettings.statusIconMode
@@ -849,7 +873,9 @@ class BatteryMonitorService : LifecycleService() {
             reading.mode != SessionMode.IDLE_SCREEN_OFF &&
             iconMode != StatusIconMode.BATTERY
         ) {
-            runCatching { DynamicStatusIconRenderer.render(reading, iconMode) }.getOrNull()
+            runCatching {
+                DynamicStatusIconRenderer.render(reading, iconMode, cachedSettings.temperatureUnit)
+            }.getOrNull()
         } else {
             null
         }
@@ -887,13 +913,14 @@ class BatteryMonitorService : LifecycleService() {
             signedAvgCurrentMa = reading.currentNowMa ?: reading.currentAvgMa,
             mode = reading.mode
         )
+        val localized = localizedContext()
         val etaPart = when {
-            eta.minutesTo80 != null -> "${getString(R.string.widget_eta_80_short)} ${FormatUtils.formatEtaMinutes(eta.minutesTo80)}"
-            eta.minutesToFull != null -> "${getString(R.string.widget_eta_full_short)} ${FormatUtils.formatEtaMinutes(eta.minutesToFull)}"
+            eta.minutesTo80 != null -> "${localized.getString(R.string.widget_eta_80_short)} ${FormatUtils.formatEtaMinutes(eta.minutesTo80)}"
+            eta.minutesToFull != null -> "${localized.getString(R.string.widget_eta_full_short)} ${FormatUtils.formatEtaMinutes(eta.minutesToFull)}"
             else -> null
         }
-        val tempText = String.format(Locale.getDefault(), "%.1f°C", reading.temperatureC)
-        val title = "${getString(R.string.mode_charging)} • ${reading.levelPercent}% • $powerText"
+        val tempText = FormatUtils.formatTempCompact(reading.temperatureC, cachedSettings.temperatureUnit)
+        val title = "${localized.getString(R.string.mode_charging)} • ${reading.levelPercent}% • $powerText"
         val content = listOfNotNull(etaPart, tempText, String.format(Locale.getDefault(), "%.2f V", reading.voltageV))
             .joinToString(" • ")
 
@@ -921,12 +948,12 @@ class BatteryMonitorService : LifecycleService() {
             .setShortCriticalText(formatLiveChargingShortText(reading.levelPercent, reading.powerW))
             .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             .addAction(
-                Notification.Action.Builder(null, getString(R.string.notif_action_stop), stopIntent).build()
+                Notification.Action.Builder(null, localized.getString(R.string.notif_action_stop), stopIntent).build()
             )
 
         if (hideHudIntent != null) {
             builder.addAction(
-                Notification.Action.Builder(null, getString(R.string.notif_action_hide_hud), hideHudIntent).build()
+                Notification.Action.Builder(null, localized.getString(R.string.notif_action_hide_hud), hideHudIntent).build()
             )
         }
 
@@ -938,6 +965,13 @@ class BatteryMonitorService : LifecycleService() {
         return builder.build()
     }
 
+    enum class AlertDeliveryStatus {
+        READY,
+        PERMISSION_DENIED,
+        NOTIFICATIONS_DISABLED,
+        ALERT_CHANNEL_BLOCKED
+    }
+
     companion object {
         const val CHANNEL_ID = "voltlog_monitor_channel"
         const val LIVE_CHARGING_CHANNEL_ID = "voltlog_live_charging_channel"
@@ -945,6 +979,7 @@ class BatteryMonitorService : LifecycleService() {
         const val NOTIFICATION_ID = 1001
         const val BOOT_INTERRUPTION_NOTIFICATION_ID = 1002
         private const val ALERT_NOTIFICATION_BASE_ID = 2001
+        private const val TEST_ALERT_NOTIFICATION_ID = 2099
         private const val WIDGET_UPDATE_THROTTLE_MS = 30_000L
         private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
         private const val COLOR_LIVE_FAST_SEGMENT = 0xFF2EE59D.toInt()
@@ -952,7 +987,36 @@ class BatteryMonitorService : LifecycleService() {
         const val ACTION_START = "com.voltlog.battery.action.START"
         const val ACTION_STOP = "com.voltlog.battery.action.STOP"
         const val ACTION_HIDE_HUD = "com.voltlog.battery.action.HIDE_HUD"
+        const val ACTION_REFRESH_LOCALE = "com.voltlog.battery.action.REFRESH_LOCALE"
         const val EXTRA_AUTO_RESUMED = "com.voltlog.battery.extra.AUTO_RESUMED"
+
+        fun checkAlertDeliveryStatus(context: Context): AlertDeliveryStatus {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return AlertDeliveryStatus.PERMISSION_DENIED
+            }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return AlertDeliveryStatus.NOTIFICATIONS_DISABLED
+            if (!nm.areNotificationsEnabled()) {
+                return AlertDeliveryStatus.NOTIFICATIONS_DISABLED
+            }
+            val existingChannel = nm.getNotificationChannel(ALERT_CHANNEL_ID)
+            if (existingChannel != null && existingChannel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return AlertDeliveryStatus.ALERT_CHANNEL_BLOCKED
+            }
+            return AlertDeliveryStatus.READY
+        }
+
+        fun refreshLocaleIfRunning(context: Context, isRunning: Boolean) {
+            if (!isRunning) return
+            val intent = Intent(context, BatteryMonitorService::class.java).apply {
+                action = ACTION_REFRESH_LOCALE
+            }
+            runCatching { context.startService(intent) }
+        }
 
         internal fun formatLiveChargingShortText(levelPercent: Int, powerW: Double?): String {
             val pct = levelPercent.coerceIn(0, 100)
@@ -985,6 +1049,56 @@ class BatteryMonitorService : LifecycleService() {
             return runCatching {
                 context.startService(intent)
             }.isSuccess
+        }
+
+        fun sendTestAlertNotification(context: Context): AlertDeliveryStatus {
+            val status = checkAlertDeliveryStatus(context)
+            if (status != AlertDeliveryStatus.READY) return status
+
+            val localized = AppLocaleManager.wrapContext(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return AlertDeliveryStatus.NOTIFICATIONS_DISABLED
+            val alertsChannel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                localized.getString(R.string.alert_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = localized.getString(R.string.alert_channel_desc)
+                setShowBadge(true)
+                enableVibration(true)
+            }
+            nm.createNotificationChannel(alertsChannel)
+
+            // Re-check effective channel importance in case the user previously muted it.
+            val effectiveChannel = nm.getNotificationChannel(ALERT_CHANNEL_ID)
+            if (effectiveChannel != null && effectiveChannel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return AlertDeliveryStatus.ALERT_CHANNEL_BLOCKED
+            }
+
+            val openAppIntent = PendingIntent.getActivity(
+                context,
+                TEST_ALERT_NOTIFICATION_ID,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val title = localized.getString(R.string.alert_test_title)
+            val body = localized.getString(R.string.alert_test_body)
+            val notif = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_battery_monitor)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(openAppIntent)
+                .build()
+            val posted = runCatching {
+                nm.notify(TEST_ALERT_NOTIFICATION_ID, notif)
+            }.isSuccess
+            return if (posted) AlertDeliveryStatus.READY else AlertDeliveryStatus.NOTIFICATIONS_DISABLED
         }
     }
 }

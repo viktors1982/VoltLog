@@ -1,8 +1,8 @@
-# VoltLog v2.0 — Android Battery Telemetry Monitor
+# VoltLog v2.1 — Android Battery Telemetry Monitor
 
-**SoT Since Last Charge (80% Limit) • Wi-Fi vs 5G vs 4G Drain • Dual-Cell ×2 Mode • Charger A vs B Compare & CC/CV Curve • Shareable OLED Report Card PNG • OLED Pure Black Theme • Android 16/17 Live Updates • Floating Power HUD • 0-WakeLock Deep Sleep**
+**Interactive Charts • °C / °F Units • SoT Since Last Charge (80% Limit) • Wi-Fi vs 5G vs 4G Drain • Dual-Cell ×2 Mode • Charger A vs B Compare & CC/CV Curve • Shareable OLED Report Card PNG • OLED Pure Black & WCAG AA Light Themes • Android 16/17 Live Updates • Floating Power HUD • 0-WakeLock Deep Sleep**
 
-[English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md)
+[English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md) · [Play Store Listing Copy](docs/PLAY_STORE_LISTING.md)
 
 > Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v3 with schema export & `1→2→3` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
 
@@ -83,7 +83,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Latviešu
 
-**VoltLog** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v2), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu un valodas pārslēgu sadaļā *Iestatījumi*.
+**VoltLog** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v3), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu, °C/°F mērvienībām un valodas pārslēgu sadaļā *Iestatījumi*.
 
 ### Galvenās iespējas
 

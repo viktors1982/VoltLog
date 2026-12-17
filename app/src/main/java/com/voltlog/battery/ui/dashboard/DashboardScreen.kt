@@ -2,16 +2,15 @@ package com.voltlog.battery.ui.dashboard
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +40,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Warning
@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,7 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.domain.SinceLastChargeAnchorType
 import com.voltlog.battery.domain.SinceLastChargeStats
@@ -98,13 +100,10 @@ import com.voltlog.battery.ui.components.healthStateLabel
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
 import com.voltlog.battery.ui.components.thermalStateLabel
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
+import com.voltlog.battery.util.OemBatteryGuide
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.IdleIndigo
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,8 +122,10 @@ fun DashboardScreen(
         mutableStateOf(false)
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val noCardDataMsg = stringResource(R.string.report_card_no_data)
     val exportErrorPrefix = stringResource(R.string.export_error)
+    val openLinkFailedMsg = stringResource(R.string.action_open_link_failed)
 
     LaunchedEffect(Unit) {
         viewModel.shareEvents.collect { event ->
@@ -244,10 +245,31 @@ fun DashboardScreen(
                 }
             }
 
-            if (!isIgnoringBatteryOpt) {
+            if (!isIgnoringBatteryOpt && !state.settings.batteryOptBannerDismissed) {
                 item {
                     BatteryOptimizationBanner(
-                        onOpenSettings = { openAppBatterySettings(context) }
+                        onOpenSettings = { OemBatteryGuide.openAppBatterySettings(context) },
+                        onDismiss = { viewModel.dismissBatteryOptBanner() }
+                    )
+                }
+            }
+
+            if (state.showReviewPrompt) {
+                item {
+                    ReviewPromptCard(
+                        onRate = {
+                            viewModel.dismissReviewPrompt()
+                            if (!OemBatteryGuide.openPlayStoreListing(context)) {
+                                coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                            }
+                        },
+                        onFeedback = {
+                            viewModel.dismissReviewPrompt()
+                            if (!OemBatteryGuide.openExternalUrl(context, OemBatteryGuide.FEEDBACK_ISSUES_URL)) {
+                                coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                            }
+                        },
+                        onDismiss = { viewModel.dismissReviewPrompt() }
                     )
                 }
             }
@@ -278,7 +300,8 @@ fun DashboardScreen(
                     reading = state.reading,
                     rollingAvgCurrentMa = state.rollingAvgCurrentMa,
                     estimatedCapacityMah = state.estimatedCapacityMah,
-                    designCapacityMah = state.settings.designCapacityMah
+                    designCapacityMah = state.settings.designCapacityMah,
+                    temperatureUnit = state.settings.temperatureUnit
                 )
             }
 
@@ -382,13 +405,14 @@ private fun ServiceControlCard(
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
-    val accent = if (isRunning) ChargingGreen else MaterialTheme.colorScheme.outline
+    val semantic = LocalVoltLogColors.current
+    val accent = if (isRunning) semantic.charging else MaterialTheme.colorScheme.outline
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isRunning) {
-                ChargingGreen.copy(alpha = 0.12f)
+                semantic.charging.copy(alpha = 0.12f)
             } else {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
             }
@@ -425,8 +449,8 @@ private fun ServiceControlCard(
                 FilledTonalButton(
                     onClick = onStop,
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = DischargingCoral.copy(alpha = 0.2f),
-                        contentColor = DischargingCoral
+                        containerColor = semantic.discharging.copy(alpha = 0.18f),
+                        contentColor = semantic.discharging
                     )
                 ) {
                     Icon(
@@ -454,44 +478,127 @@ private fun ServiceControlCard(
 
 @Composable
 private fun BatteryOptimizationBanner(
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
+    val oemTip = stringResource(OemBatteryGuide.guidanceStringRes())
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = TempAmber.copy(alpha = 0.14f)
+            containerColor = semantic.tempAmber.copy(alpha = 0.14f)
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = TempAmber,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = semantic.tempAmber,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.banner_battery_opt_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.banner_battery_opt_desc),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = oemTip,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantic.tempAmber
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(R.string.action_dismiss))
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                FilledTonalButton(onClick = onOpenSettings) {
+                    Text(text = stringResource(R.string.action_open_settings))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReviewPromptCard(
+    onRate: () -> Unit,
+    onFeedback: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val semantic = LocalVoltLogColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = semantic.charging.copy(alpha = 0.10f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = semantic.charging,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(
-                    text = stringResource(R.string.banner_battery_opt_title),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = stringResource(R.string.review_card_title),
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = stringResource(R.string.banner_battery_opt_desc),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            FilledTonalButton(onClick = onOpenSettings) {
-                Text(text = stringResource(R.string.action_open_settings))
+            Text(
+                text = stringResource(R.string.review_card_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(R.string.review_action_later))
+                }
+                TextButton(onClick = onFeedback) {
+                    Text(text = stringResource(R.string.review_action_feedback))
+                }
+                FilledTonalButton(onClick = onRate) {
+                    Text(text = stringResource(R.string.review_action_rate))
+                }
             }
         }
     }
@@ -504,7 +611,8 @@ private fun BackgroundInterruptionBanner(
     onResume: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val accent = if (isServiceRunning) TempAmber else DischargingCoral
+    val semantic = LocalVoltLogColors.current
+    val accent = if (isServiceRunning) semantic.tempAmber else semantic.discharging
     val bodyText = if (isServiceRunning && interruptionTimestampMs > 0L) {
         stringResource(
             R.string.banner_interruption_resumed_desc,
@@ -567,11 +675,13 @@ private fun BackgroundInterruptionBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SinceLastChargeCard(
     stats: SinceLastChargeStats,
     onReset: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     val anchorTime = FormatUtils.formatShortTime(stats.anchorTimestampMs)
     val anchorBadge = when (stats.anchorType) {
         SinceLastChargeAnchorType.CHARGE_THRESHOLD ->
@@ -608,7 +718,7 @@ private fun SinceLastChargeCard(
                     Icon(
                         imageVector = Icons.Rounded.Schedule,
                         contentDescription = null,
-                        tint = FullTeal,
+                        tint = semantic.full,
                         modifier = Modifier.size(20.dp)
                     )
                     Column {
@@ -649,7 +759,7 @@ private fun SinceLastChargeCard(
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = ChargingGreen
+                        color = semantic.charging
                     )
                 }
                 Column(
@@ -667,7 +777,7 @@ private fun SinceLastChargeCard(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = IdleIndigo
+                        color = semantic.idle
                     )
                 }
                 Column(
@@ -685,15 +795,15 @@ private fun SinceLastChargeCard(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = FullTeal
+                        color = semantic.full
                     )
                 }
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = stringResource(
@@ -731,6 +841,7 @@ private fun SinceLastChargeCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroBatteryCard(
     reading: LiveBatteryReading?,
@@ -740,13 +851,14 @@ private fun HeroBatteryCard(
     etaEmpty: Long?,
     dualCellMode: Boolean = false
 ) {
+    val semantic = LocalVoltLogColors.current
     val mode = reading?.mode ?: SessionMode.DISCHARGING_ACTIVE
-    val modeColor = FormatUtils.modeColor(mode)
+    val modeColor = FormatUtils.modeColor(mode, semantic)
     val level = reading?.levelPercent ?: 0
     val currentColor = when {
         reading?.currentNowMa == null -> MaterialTheme.colorScheme.onSurface
-        reading.currentNowMa >= 0.0 -> ChargingGreen
-        else -> DischargingCoral
+        reading.currentNowMa >= 0.0 -> semantic.charging
+        else -> semantic.discharging
     }
 
     Card(
@@ -848,30 +960,33 @@ private fun HeroBatteryCard(
                 )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
-                    val thermalColor = FormatUtils.thermalColor(reading.thermalState)
-                    val thermalLabel = thermalStateLabel(reading.thermalState)
-                    val validHeadroom = reading.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
-                    val headroomSuffix = if (validHeadroom != null) {
-                        val remainingPct = ((1.0f - validHeadroom).coerceIn(0f, 1f) * 100f).roundToInt()
-                        " • ${stringResource(R.string.thermal_headroom_format, remainingPct)}"
-                    } else {
-                        ""
+            val showThermalPill = reading != null && reading.thermalState != ThermalState.UNKNOWN
+            if (showThermalPill || dualCellMode) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
+                        val thermalColor = FormatUtils.thermalColor(reading.thermalState, semantic)
+                        val thermalLabel = thermalStateLabel(reading.thermalState)
+                        val validHeadroom = reading.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
+                        val headroomSuffix = if (validHeadroom != null) {
+                            val remainingPct = ((1.0f - validHeadroom).coerceIn(0f, 1f) * 100f).roundToInt()
+                            " • ${stringResource(R.string.thermal_headroom_format, remainingPct)}"
+                        } else {
+                            ""
+                        }
+                        StatusPillBadge(
+                            text = "$thermalLabel$headroomSuffix",
+                            color = thermalColor
+                        )
                     }
-                    StatusPillBadge(
-                        text = "$thermalLabel$headroomSuffix",
-                        color = thermalColor
-                    )
-                }
-                if (dualCellMode) {
-                    StatusPillBadge(
-                        text = stringResource(R.string.dual_cell_active_badge),
-                        color = FullTeal
-                    )
+                    if (dualCellMode) {
+                        StatusPillBadge(
+                            text = stringResource(R.string.dual_cell_active_badge),
+                            color = semantic.full
+                        )
+                    }
                 }
             }
         }
@@ -883,12 +998,14 @@ private fun TelemetryMetricsGrid(
     reading: LiveBatteryReading?,
     rollingAvgCurrentMa: Double?,
     estimatedCapacityMah: Double?,
-    designCapacityMah: Int
+    designCapacityMah: Int,
+    temperatureUnit: TemperatureUnit
 ) {
+    val semantic = LocalVoltLogColors.current
     val tempColor = when {
-        (reading?.temperatureC ?: 0.0) >= 40.0 -> TempHotRed
-        (reading?.temperatureC ?: 0.0) >= 35.0 -> TempAmber
-        else -> ChargingGreen
+        (reading?.temperatureC ?: 0.0) >= 40.0 -> semantic.tempHotRed
+        (reading?.temperatureC ?: 0.0) >= 35.0 -> semantic.tempAmber
+        else -> semantic.charging
     }
     val unavailable = stringResource(R.string.sensor_unavailable)
     val healthSubtitle = if (reading != null) healthStateLabel(reading.health) else null
@@ -904,7 +1021,7 @@ private fun TelemetryMetricsGrid(
                 value = FormatUtils.formatSignedMa(rollingAvgCurrentMa),
                 subtitle = reading?.currentAvgMa?.let { "HAL: ${FormatUtils.formatSignedMa(it)}" },
                 icon = Icons.Rounded.Speed,
-                accentColor = IdleIndigo,
+                accentColor = semantic.idle,
                 modifier = Modifier.weight(1f)
             )
             MetricTileCard(
@@ -912,7 +1029,7 @@ private fun TelemetryMetricsGrid(
                 value = FormatUtils.formatVoltageV(reading?.voltageMv ?: 0),
                 subtitle = reading?.voltageMv?.takeIf { it > 0 }?.let { "$it mV" },
                 icon = Icons.Rounded.ElectricBolt,
-                accentColor = FullTeal,
+                accentColor = semantic.full,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -923,7 +1040,7 @@ private fun TelemetryMetricsGrid(
         ) {
             MetricTileCard(
                 label = stringResource(R.string.metric_temperature),
-                value = FormatUtils.formatTempC(reading?.temperatureC),
+                value = FormatUtils.formatTemp(reading?.temperatureC, temperatureUnit),
                 subtitle = healthSubtitle,
                 icon = Icons.Rounded.Thermostat,
                 accentColor = tempColor,
@@ -938,7 +1055,7 @@ private fun TelemetryMetricsGrid(
                 } else {
                     Icons.Rounded.BatteryStd
                 },
-                accentColor = ChargingGreen,
+                accentColor = semantic.charging,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -955,7 +1072,7 @@ private fun TelemetryMetricsGrid(
                     "${FormatUtils.formatPercent(pct)} / $designCapacityMah"
                 },
                 icon = Icons.Rounded.BatteryFull,
-                accentColor = FullTeal,
+                accentColor = semantic.full,
                 modifier = Modifier.weight(1f)
             )
             MetricTileCard(
@@ -963,7 +1080,7 @@ private fun TelemetryMetricsGrid(
                 value = reading?.cycleCount?.toString() ?: unavailable,
                 subtitle = reading?.technology ?: "Li-ion",
                 icon = Icons.Rounded.DataUsage,
-                accentColor = IdleIndigo,
+                accentColor = semantic.idle,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -973,17 +1090,4 @@ private fun TelemetryMetricsGrid(
 private fun checkIgnoringBatteryOpt(context: Context): Boolean {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
     return pm.isIgnoringBatteryOptimizations(context.packageName)
-}
-
-private fun openAppBatterySettings(context: Context) {
-    val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
-    }
-    runCatching {
-        context.startActivity(appDetailsIntent)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
 }

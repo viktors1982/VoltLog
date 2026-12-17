@@ -169,7 +169,10 @@ fun KeyValueRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -185,8 +188,8 @@ fun KeyValueRow(
 @Composable
 fun ChartCardContainer(
     title: String,
-    subtitle: String? = null,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     headerAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {

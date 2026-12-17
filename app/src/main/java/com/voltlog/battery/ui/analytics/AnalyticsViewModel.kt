@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.AnalyticsRange
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.AppDrainCorrelator
@@ -56,6 +57,7 @@ data class AnalyticsUiState(
     val samples: List<BatterySampleEntity> = emptyList(),
     val showWattsInChart: Boolean = false,
     val designCapacityMah: Int = 5000,
+    val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     val healthReport: BatteryHealthReport? = null,
     val overnightScorecard: OvernightScorecard? = null,
     val hasUsageAccess: Boolean = false,
@@ -105,6 +107,10 @@ class AnalyticsViewModel(
 
     private val designCapacityFlow = settingsRepository.settingsFlow
         .map { it.designCapacityMah }
+        .distinctUntilChanged()
+
+    private val temperatureUnitFlow = settingsRepository.settingsFlow
+        .map { it.temperatureUnit }
         .distinctUntilChanged()
 
     private val globalHealthFlow = combine(
@@ -193,14 +199,16 @@ class AnalyticsViewModel(
         rangeDataFlow,
         globalHealthFlow,
         appAndNetworkFlow,
-        showWattsInChart
-    ) { rangeBundle, globalBundle, appNetBundle, showWatts ->
+        showWattsInChart,
+        temperatureUnitFlow
+    ) { rangeBundle, globalBundle, appNetBundle, showWatts, tempUnit ->
         AnalyticsUiState(
             selectedRange = rangeBundle.range,
             summary = rangeBundle.summary,
             samples = rangeBundle.samples,
             showWattsInChart = showWatts,
             designCapacityMah = rangeBundle.designCapacityMah,
+            temperatureUnit = tempUnit,
             healthReport = globalBundle.healthReport,
             overnightScorecard = globalBundle.overnightScorecard,
             hasUsageAccess = appNetBundle.hasUsageAccess,

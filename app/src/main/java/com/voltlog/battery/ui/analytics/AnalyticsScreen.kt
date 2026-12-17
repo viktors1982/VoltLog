@@ -1,6 +1,7 @@
 package com.voltlog.battery.ui.analytics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -51,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +64,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AnalyticsRange
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryHealthReport
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.ModeAggregateSummary
@@ -78,12 +82,7 @@ import com.voltlog.battery.ui.components.TemperatureHistoryChart
 import com.voltlog.battery.ui.components.healthConfidenceLabel
 import com.voltlog.battery.ui.components.networkTypeLabel
 import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.DischargingCoral
-import com.voltlog.battery.ui.theme.FullTeal
-import com.voltlog.battery.ui.theme.IdleIndigo
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import java.util.Locale
 import kotlin.math.abs
 
@@ -180,7 +179,9 @@ fun AnalyticsScreen(
             // Range filter selector
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val ranges = listOf(
@@ -240,32 +241,38 @@ fun AnalyticsScreen(
             } else {
                 if (summary != null) {
                     item {
+                        val semantic = LocalVoltLogColors.current
                         ModeSummaryCard(
                             title = stringResource(R.string.summary_discharge_title),
-                            accentColor = DischargingCoral,
+                            accentColor = semantic.discharging,
                             summary = summary.discharge,
                             showDeepSleep = false,
-                            showChargePeaks = false
+                            showChargePeaks = false,
+                            temperatureUnit = state.temperatureUnit
                         )
                     }
 
                     item {
+                        val semantic = LocalVoltLogColors.current
                         ModeSummaryCard(
                             title = stringResource(R.string.summary_idle_title),
-                            accentColor = IdleIndigo,
+                            accentColor = semantic.idle,
                             summary = summary.idle,
                             showDeepSleep = true,
-                            showChargePeaks = false
+                            showChargePeaks = false,
+                            temperatureUnit = state.temperatureUnit
                         )
                     }
 
                     item {
+                        val semantic = LocalVoltLogColors.current
                         ModeSummaryCard(
                             title = stringResource(R.string.summary_charge_title),
-                            accentColor = ChargingGreen,
+                            accentColor = semantic.charging,
                             summary = summary.charging,
                             showDeepSleep = false,
-                            showChargePeaks = true
+                            showChargePeaks = true,
+                            temperatureUnit = state.temperatureUnit
                         )
                     }
 
@@ -320,10 +327,14 @@ fun AnalyticsScreen(
                     }
 
                     item {
+                        val unitSym = if (state.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
                         ChartCardContainer(
-                            title = stringResource(R.string.chart_temp_title)
+                            title = stringResource(R.string.chart_temp_title, unitSym)
                         ) {
-                            TemperatureHistoryChart(samples = state.samples)
+                            TemperatureHistoryChart(
+                                samples = state.samples,
+                                temperatureUnit = state.temperatureUnit
+                            )
                         }
                     }
                 }
@@ -337,18 +348,19 @@ private fun BatteryHealthCard(
     report: BatteryHealthReport,
     designCapacityMah: Int
 ) {
+    val semantic = LocalVoltLogColors.current
     val confidenceColor = when (report.confidence) {
-        HealthConfidence.HIGH -> ChargingGreen
-        HealthConfidence.MEDIUM -> FullTeal
-        HealthConfidence.LOW -> TempAmber
+        HealthConfidence.HIGH -> semantic.charging
+        HealthConfidence.MEDIUM -> semantic.full
+        HealthConfidence.LOW -> semantic.tempAmber
         HealthConfidence.INSUFFICIENT -> MaterialTheme.colorScheme.outline
     }
 
     val healthColor = when {
         report.healthPercent == null -> MaterialTheme.colorScheme.onSurface
-        report.healthPercent >= 90.0 -> ChargingGreen
-        report.healthPercent >= 80.0 -> FullTeal
-        else -> TempAmber
+        report.healthPercent >= 90.0 -> semantic.charging
+        report.healthPercent >= 80.0 -> semantic.full
+        else -> semantic.tempAmber
     }
 
     Card(
@@ -370,21 +382,25 @@ private fun BatteryHealthCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.HealthAndSafety,
                         contentDescription = null,
-                        tint = FullTeal,
+                        tint = semantic.full,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = stringResource(R.string.section_battery_health),
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 StatusPillBadge(
                     text = healthConfidenceLabel(report.confidence),
                     color = confidenceColor
@@ -430,8 +446,9 @@ private fun BatteryHealthCard(
                 )
 
                 Text(
-                    text = stringResource(
-                        R.string.health_qualifying_sessions,
+                    text = pluralStringResource(
+                        R.plurals.health_qualifying_sessions,
+                        report.qualifyingSessionCount,
                         report.qualifyingSessionCount,
                         report.totalPercentMeasured
                     ),
@@ -449,7 +466,7 @@ private fun BatteryHealthCard(
             KeyValueRow(
                 label = stringResource(R.string.health_wear_cycles_30d),
                 value = stringResource(R.string.health_wear_cycles_value, report.estimatedWearCycles30d),
-                valueColor = if (report.estimatedWearCycles30d > 20.0) TempAmber else ChargingGreen
+                valueColor = if (report.estimatedWearCycles30d > 20.0) semantic.tempAmber else semantic.charging
             )
 
             Text(
@@ -473,7 +490,8 @@ private fun BatteryHealthCard(
 private fun OvernightScorecardCard(
     scorecard: OvernightScorecard
 ) {
-    val gradeColor = FormatUtils.overnightGradeColor(scorecard.grade)
+    val semantic = LocalVoltLogColors.current
+    val gradeColor = FormatUtils.overnightGradeColor(scorecard.grade, semantic)
     val session = scorecard.session
 
     Card(
@@ -502,7 +520,7 @@ private fun OvernightScorecardCard(
                         Icon(
                             imageVector = Icons.Rounded.Bedtime,
                             contentDescription = null,
-                            tint = IdleIndigo,
+                            tint = semantic.idle,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -548,9 +566,9 @@ private fun OvernightScorecardCard(
                 value = FormatUtils.formatPercent(scorecard.deepSleepPercent),
                 valueColor = when {
                     scorecard.deepSleepPercent == null -> MaterialTheme.colorScheme.onSurface
-                    scorecard.deepSleepPercent >= 90.0 -> ChargingGreen
-                    scorecard.deepSleepPercent >= 75.0 -> TempAmber
-                    else -> TempHotRed
+                    scorecard.deepSleepPercent >= 90.0 -> semantic.charging
+                    scorecard.deepSleepPercent >= 75.0 -> semantic.tempAmber
+                    else -> semantic.tempHotRed
                 }
             )
             KeyValueRow(
@@ -570,20 +588,20 @@ private fun OvernightScorecardCard(
                     Icon(
                         imageVector = Icons.Rounded.Warning,
                         contentDescription = null,
-                        tint = TempHotRed,
+                        tint = semantic.tempHotRed,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = stringResource(R.string.overnight_wakelock_warning),
                         style = MaterialTheme.typography.labelMedium,
-                        color = TempHotRed
+                        color = semantic.tempHotRed
                     )
                 }
             } else if (scorecard.drainPercentPerHour < 0.8) {
                 Text(
                     text = stringResource(R.string.overnight_excellent_note),
                     style = MaterialTheme.typography.labelMedium,
-                    color = ChargingGreen
+                    color = semantic.charging
                 )
             }
         }
@@ -594,6 +612,7 @@ private fun OvernightScorecardCard(
 private fun NetworkDrainComparisonCard(
     comparison: NetworkDrainComparison?
 ) {
+    val semantic = LocalVoltLogColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -614,7 +633,7 @@ private fun NetworkDrainComparisonCard(
                 Icon(
                     imageVector = Icons.Rounded.CellTower,
                     contentDescription = null,
-                    tint = FullTeal,
+                    tint = semantic.full,
                     modifier = Modifier.size(20.dp)
                 )
                 Column {
@@ -660,13 +679,13 @@ private fun NetworkDrainComparisonCard(
                 if (headlineText != null) {
                     StatusPillBadge(
                         text = headlineText,
-                        color = TempAmber
+                        color = semantic.tempAmber
                     )
                 }
 
                 val maxMa = buckets.maxOfOrNull { abs(it.avgCurrentMa) }?.coerceAtLeast(1.0) ?: 1.0
                 buckets.forEachIndexed { idx, bucket ->
-                    val accent = FormatUtils.networkTypeColor(bucket.networkType)
+                    val accent = FormatUtils.networkTypeColor(bucket.networkType, semantic)
                     val frac = (abs(bucket.avgCurrentMa) / maxMa).toFloat().coerceIn(0.06f, 1f)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
@@ -716,6 +735,7 @@ private fun AppDrainSectionCard(
     items: List<AppDrainUiItem>,
     onEnableUsageAccess: () -> Unit
 ) {
+    val semantic = LocalVoltLogColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -736,7 +756,7 @@ private fun AppDrainSectionCard(
                 Icon(
                     imageVector = Icons.Rounded.Apps,
                     contentDescription = null,
-                    tint = DischargingCoral,
+                    tint = semantic.discharging,
                     modifier = Modifier.size(20.dp)
                 )
                 Column {
@@ -806,7 +826,7 @@ private fun AppDrainSectionCard(
                             Text(
                                 text = "${FormatUtils.formatMah(stat.estimatedDrainMah)} ($pctText)",
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                color = DischargingCoral
+                                color = semantic.discharging
                             )
                         }
                         LinearProgressIndicator(
@@ -815,7 +835,7 @@ private fun AppDrainSectionCard(
                                 .fillMaxWidth()
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = DischargingCoral,
+                            color = semantic.discharging,
                             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                         Text(
@@ -839,8 +859,10 @@ private fun ModeSummaryCard(
     accentColor: Color,
     summary: ModeAggregateSummary,
     showDeepSleep: Boolean,
-    showChargePeaks: Boolean
+    showChargePeaks: Boolean,
+    temperatureUnit: TemperatureUnit
 ) {
+    val semantic = LocalVoltLogColors.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -855,9 +877,15 @@ private fun ModeSummaryCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusPillBadge(text = title, color = accentColor)
+                StatusPillBadge(
+                    text = title,
+                    color = accentColor,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${stringResource(R.string.label_sessions_count)}: ${summary.sessionCount}",
                     style = MaterialTheme.typography.labelMedium,
@@ -887,9 +915,9 @@ private fun ModeSummaryCard(
             if (showDeepSleep) {
                 val deepSleepColor = when {
                     summary.deepSleepPercent == null -> MaterialTheme.colorScheme.onSurface
-                    summary.deepSleepPercent >= 85.0 -> ChargingGreen
-                    summary.deepSleepPercent >= 60.0 -> TempAmber
-                    else -> TempHotRed
+                    summary.deepSleepPercent >= 85.0 -> semantic.charging
+                    summary.deepSleepPercent >= 60.0 -> semantic.tempAmber
+                    else -> semantic.tempHotRed
                 }
                 KeyValueRow(
                     label = stringResource(R.string.label_deep_sleep),
@@ -902,20 +930,20 @@ private fun ModeSummaryCard(
                 KeyValueRow(
                     label = stringResource(R.string.label_peak_current),
                     value = FormatUtils.formatAbsMa(summary.peakAbsCurrentMa),
-                    valueColor = ChargingGreen
+                    valueColor = semantic.charging
                 )
                 KeyValueRow(
                     label = stringResource(R.string.label_peak_power),
                     value = FormatUtils.formatAbsWatts(summary.peakAbsPowerW),
-                    valueColor = ChargingGreen
+                    valueColor = semantic.charging
                 )
             }
 
             if (summary.maxTempC != null) {
                 KeyValueRow(
                     label = stringResource(R.string.label_max_temp),
-                    value = FormatUtils.formatTempC(summary.maxTempC),
-                    valueColor = if (summary.maxTempC >= 40.0) TempHotRed else MaterialTheme.colorScheme.onSurface
+                    value = FormatUtils.formatTemp(summary.maxTempC, temperatureUnit),
+                    valueColor = if (summary.maxTempC >= 40.0) semantic.tempHotRed else MaterialTheme.colorScheme.onSurface
                 )
             }
         }

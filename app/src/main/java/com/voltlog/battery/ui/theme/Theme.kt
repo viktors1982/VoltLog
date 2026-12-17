@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import com.voltlog.battery.data.model.AppThemeMode
 
@@ -66,6 +67,12 @@ fun VoltLogTheme(
     val systemDark = isSystemInDarkTheme()
     val context = LocalContext.current
 
+    val isDark = when (themeMode) {
+        AppThemeMode.OLED_BLACK, AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> systemDark
+    }
+
     val colorScheme = when (themeMode) {
         AppThemeMode.OLED_BLACK -> OledPureBlackColorScheme
         AppThemeMode.DARK -> {
@@ -93,9 +100,13 @@ fun VoltLogTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = VoltLogTypography,
-        content = content
-    )
+    val semanticColors = if (isDark) DarkVoltLogSemanticColors else LightVoltLogSemanticColors
+
+    CompositionLocalProvider(LocalVoltLogColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = VoltLogTypography,
+            content = content
+        )
+    }
 }

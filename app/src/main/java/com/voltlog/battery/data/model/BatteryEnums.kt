@@ -98,3 +98,8 @@ enum class AppThemeMode {
     OLED_BLACK,
     LIGHT
 }
+
+enum class TemperatureUnit {
+    CELSIUS,
+    FAHRENHEIT
+}

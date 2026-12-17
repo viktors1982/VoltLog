@@ -18,7 +18,7 @@ When you enable background monitoring or run a charger benchmark, VoltLog stores
 - Battery sensor readings: level (`%`), current (`mA`), voltage (`mV`), power (`W`), temperature (`°C`), hardware charge counter (`μAh`), cycle count, thermal status, active network radio category (`Wi-Fi` / `5G` / `4G` / `Offline`), and timestamps.
 - Aggregated charging, discharging, and screen-off idle (Deep Sleep) session statistics.
 - User-named charger and USB-C cable benchmark results.
-- App preferences (alert thresholds, SoT reset threshold, Dual-Cell calibration, OLED theme, Live Updates, Floating HUD position, sampling interval, retention window, language, status bar icon preference).
+- App preferences (alert thresholds, SoT reset threshold, Dual-Cell calibration, OLED theme, temperature unit °C/°F, Live Updates, Floating HUD position, sampling interval, retention window, language, status bar icon preference, banner/review prompt dismissal state).
 
 ### 3. Permissions Used and Why
 - **`FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE`**: Runs the user-initiated background battery monitoring service with a persistent live telemetry notification and 0-WakeLock screen-off idle tracking.
@@ -52,7 +52,7 @@ Kad ieslēdz fona monitoringu vai veic lādētāja testu, VoltLog lokāli saglab
 - Baterijas sensoru mērījumus: līmeni (`%`), strāvu (`mA`), spriegumu (`mV`), jaudu (`W`), temperatūru (`°C`), aparatūras lādiņa skaitītāju (`μAh`), ciklu skaitu, termālo statusu, aktīvā tīkla radio veidu (`Wi-Fi` / `5G` / `4G` / `Offline`) un laika zīmogus.
 - Apkopotu uzlādes, izlādes un dīkstāves (*Deep Sleep*) sesiju statistiku.
 - Lietotāja nosauktus lādētāju un USB-C kabeļu testu rezultātus.
-- Aplikācijas iestatījumus (brīdinājumu un SoT sliekšņus, Dual-Cell režīmu, OLED tēmu, Live Updates, Peldošā HUD pozīciju, intervālu, glabāšanas ilgumu, valodu, statusa joslas ikonu).
+- Aplikācijas iestatījumus (brīdinājumu un SoT sliekšņus, Dual-Cell režīmu, OLED tēmu, temperatūras mērvienību °C/°F, Live Updates, Peldošā HUD pozīciju, intervālu, glabāšanas ilgumu, valodu, statusa joslas ikonu, paziņojumu joslu paslēpšanas statusu).
 
 ### 3. Izmantotās atļaujas un to mērķis
 - **`FOREGROUND_SERVICE` un `FOREGROUND_SERVICE_SPECIAL_USE`**: Darbina lietotāja ieslēgtu fona monitoringa servisu ar pastāvīgu telemetrijas paziņojumu un 0-WakeLock nakts dīkstāves uzskaiti.

@@ -1,6 +1,7 @@
 package com.voltlog.battery.ui.sessions
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,8 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -28,12 +32,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +49,7 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.ChargingCurveChart
 import com.voltlog.battery.ui.components.CurrentOrPowerHistoryChart
@@ -53,9 +61,7 @@ import com.voltlog.battery.ui.components.TemperatureHistoryChart
 import com.voltlog.battery.ui.components.buildChargingCurvePoints
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
-import com.voltlog.battery.ui.theme.ChargingGreen
-import com.voltlog.battery.ui.theme.TempAmber
-import com.voltlog.battery.ui.theme.TempHotRed
+import com.voltlog.battery.ui.theme.LocalVoltLogColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,13 +71,47 @@ fun SessionDetailScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalVoltLogColors.current
     val detailFlow = remember(sessionId) { viewModel.observeSessionDetail(sessionId) }
     val state by detailFlow.collectAsStateWithLifecycle(initialValue = SessionDetailUiState())
-    var showWatts by remember { mutableStateOf(false) }
+    var showWatts by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
 
     val topAndHorizontalInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
     )
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text(text = stringResource(R.string.session_delete_title)) },
+            text = { Text(text = stringResource(R.string.session_delete_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        isDeleting = true
+                        viewModel.deleteCompletedSession(
+                            sessionId = sessionId,
+                            onDeleted = { onNavigateBack() },
+                            onNotDeleted = { isDeleting = false }
+                        )
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_delete),
+                        color = semantic.discharging
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -92,6 +132,17 @@ fun SessionDetailScreen(
                             contentDescription = stringResource(R.string.action_back)
                         )
                     }
+                },
+                actions = {
+                    val currentSession = state.session
+                    if (currentSession != null && !currentSession.isActive) {
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = stringResource(R.string.action_delete)
+                            )
+                        }
+                    }
                 }
             )
         }
@@ -100,22 +151,37 @@ fun SessionDetailScreen(
         val metrics = state.metrics
 
         if (session == null || metrics == null) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(20.dp)
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "…",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (!state.isLoaded || isDeleting) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = stringResource(R.string.session_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.session_not_found),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             return@Scaffold
         }
 
-        val accent = FormatUtils.modeColor(session.mode)
+        val accent = FormatUtils.modeColor(session.mode, semantic)
         val deltaPrefix = if (metrics.levelDelta > 0) "+" else ""
         val chargingCurvePoints = remember(session.mode, state.chartSamples) {
             if (session.mode == SessionMode.CHARGING) {
@@ -202,9 +268,9 @@ fun SessionDetailScreen(
                         }
                         if (session.mode == SessionMode.IDLE_SCREEN_OFF && metrics.deepSleepPercent != null) {
                             val dsColor = when {
-                                metrics.deepSleepPercent >= 85.0 -> ChargingGreen
-                                metrics.deepSleepPercent >= 60.0 -> TempAmber
-                                else -> TempHotRed
+                                metrics.deepSleepPercent >= 85.0 -> semantic.charging
+                                metrics.deepSleepPercent >= 60.0 -> semantic.tempAmber
+                                else -> semantic.tempHotRed
                             }
                             KeyValueRow(
                                 label = stringResource(R.string.label_deep_sleep),
@@ -218,7 +284,7 @@ fun SessionDetailScreen(
                         )
                         KeyValueRow(
                             label = stringResource(R.string.label_max_temp),
-                            value = "${FormatUtils.formatTempC(session.maxTempC)} (${stringResource(R.string.label_avg_short)} ${FormatUtils.formatTempC(session.avgTempC)})"
+                            value = "${FormatUtils.formatTemp(session.maxTempC, state.temperatureUnit)} (${stringResource(R.string.label_avg_short)} ${FormatUtils.formatTemp(session.avgTempC, state.temperatureUnit)})"
                         )
                         KeyValueRow(
                             label = stringResource(R.string.label_samples),
@@ -230,11 +296,15 @@ fun SessionDetailScreen(
 
             if (chargingCurvePoints.size >= 2) {
                 item {
+                    val unitSym = if (state.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
                     ChartCardContainer(
-                        title = stringResource(R.string.chart_cc_cv_title),
-                        subtitle = stringResource(R.string.chart_cc_cv_subtitle)
+                        title = stringResource(R.string.chart_cc_cv_title, unitSym),
+                        subtitle = stringResource(R.string.chart_cc_cv_subtitle, unitSym)
                     ) {
-                        ChargingCurveChart(samples = state.chartSamples)
+                        ChargingCurveChart(
+                            samples = state.chartSamples,
+                            temperatureUnit = state.temperatureUnit
+                        )
                     }
                 }
             }
@@ -266,10 +336,14 @@ fun SessionDetailScreen(
                 }
 
                 item {
+                    val unitSym = if (state.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
                     ChartCardContainer(
-                        title = stringResource(R.string.chart_temp_title)
+                        title = stringResource(R.string.chart_temp_title, unitSym)
                     ) {
-                        TemperatureHistoryChart(samples = state.chartSamples)
+                        TemperatureHistoryChart(
+                            samples = state.chartSamples,
+                            temperatureUnit = state.temperatureUnit
+                        )
                     }
                 }
             }
@@ -282,7 +356,7 @@ fun SessionDetailScreen(
                     items = state.recentSamples,
                     key = { it.id }
                 ) { sample ->
-                    SampleRow(sample = sample)
+                    SampleRow(sample = sample, temperatureUnit = state.temperatureUnit)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                 }
             }
@@ -291,7 +365,11 @@ fun SessionDetailScreen(
 }
 
 @Composable
-private fun SampleRow(sample: BatterySampleEntity) {
+private fun SampleRow(
+    sample: BatterySampleEntity,
+    temperatureUnit: TemperatureUnit
+) {
+    val semantic = LocalVoltLogColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,16 +383,16 @@ private fun SampleRow(sample: BatterySampleEntity) {
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${sample.levelPercent}% • ${FormatUtils.formatVoltageV(sample.voltageMv)} • ${FormatUtils.formatTempC(sample.temperatureC)}",
+                text = "${sample.levelPercent}% • ${FormatUtils.formatVoltageV(sample.voltageMv)} • ${FormatUtils.formatTemp(sample.temperatureC, temperatureUnit)}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+        Column(horizontalAlignment = Alignment.End) {
             Text(
                 text = FormatUtils.formatSignedMa(sample.currentNowMa),
                 style = MaterialTheme.typography.labelLarge,
-                color = FormatUtils.modeColor(sample.mode)
+                color = FormatUtils.modeColor(sample.mode, semantic)
             )
             Text(
                 text = FormatUtils.formatSignedWatts(sample.powerW),

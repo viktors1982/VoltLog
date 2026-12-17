@@ -11,6 +11,8 @@ import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogApp
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.TemperatureUnit
+import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.util.AppLocaleManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -70,13 +72,23 @@ class VoltLogTileService : TileService() {
                     runCatchingNonCancellation { repo.closeActiveSession() }
                     repo.setServiceRunning(false)
                 }
-                applyTileState(isRunning = false, reading = repo.liveReading.value)
+                val tempUnit = runCatchingNonCancellation {
+                    app.container.settingsRepository.getCurrentSettings().temperatureUnit
+                }.getOrDefault(TemperatureUnit.CELSIUS)
+                applyTileState(isRunning = false, reading = repo.liveReading.value, temperatureUnit = tempUnit)
             }
         } else {
             val started = BatteryMonitorService.start(applicationContext)
             refreshJob = serviceScope.launch {
                 val snapshot = runCatchingNonCancellation { repo.captureLivePreview() }.getOrNull()
-                applyTileState(isRunning = started || repo.isServiceRunning.value, reading = snapshot)
+                val tempUnit = runCatchingNonCancellation {
+                    app.container.settingsRepository.getCurrentSettings().temperatureUnit
+                }.getOrDefault(TemperatureUnit.CELSIUS)
+                applyTileState(
+                    isRunning = started || repo.isServiceRunning.value,
+                    reading = snapshot,
+                    temperatureUnit = tempUnit
+                )
             }
         }
     }
@@ -97,36 +109,52 @@ class VoltLogTileService : TileService() {
         } else {
             cached
         }
-        applyTileState(isRunning = isRunning, reading = reading)
+        val tempUnit = runCatchingNonCancellation {
+            app.container.settingsRepository.getCurrentSettings().temperatureUnit
+        }.getOrDefault(TemperatureUnit.CELSIUS)
+        applyTileState(isRunning = isRunning, reading = reading, temperatureUnit = tempUnit)
     }
 
-    private fun applyTileState(isRunning: Boolean, reading: LiveBatteryReading?) {
+    private fun applyTileState(
+        isRunning: Boolean,
+        reading: LiveBatteryReading?,
+        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+    ) {
         val tile = qsTile ?: return
-        tile.label = getString(R.string.app_name)
+        val localized = AppLocaleManager.wrapContext(this)
+        tile.label = localized.getString(R.string.app_name)
         tile.state = if (isRunning) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = formatSubtitle(isRunning, reading)
+            tile.subtitle = formatSubtitle(localized, isRunning, reading, temperatureUnit)
         }
         tile.updateTile()
     }
 
-    private fun formatSubtitle(isRunning: Boolean, reading: LiveBatteryReading?): String {
+    private fun formatSubtitle(
+        localized: Context,
+        isRunning: Boolean,
+        reading: LiveBatteryReading?,
+        temperatureUnit: TemperatureUnit
+    ): String {
         if (!isRunning) {
-            return getString(R.string.tile_subtitle_paused)
+            return localized.getString(R.string.tile_subtitle_paused)
         }
         if (reading == null) {
-            return getString(R.string.tile_subtitle_active)
+            return localized.getString(R.string.tile_subtitle_active)
         }
         if (reading.mode == SessionMode.IDLE_SCREEN_OFF) {
-            return "${getString(R.string.mode_idle)} • ${reading.levelPercent}%"
+            return "${localized.getString(R.string.mode_idle)} • ${reading.levelPercent}%"
         }
         val ma = reading.currentNowMa
         val watts = reading.powerW?.takeIf(Double::isFinite)
-        val cleanTempC = if (reading.temperatureC.isFinite() && abs(reading.temperatureC) < 0.5) {
-            0.0
+        val displayTemp = if (temperatureUnit == TemperatureUnit.FAHRENHEIT) {
+            FormatUtils.celsiusToFahrenheit(reading.temperatureC)
         } else {
             reading.temperatureC
         }
+        val cleanTemp = if (displayTemp.isFinite() && abs(displayTemp) < 0.5) 0.0 else displayTemp
+        val tempUnitSuffix = if (temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
+        val tempText = String.format(Locale.getDefault(), "%.0f%s", cleanTemp, tempUnitSuffix)
         if (ma != null && ma.isFinite()) {
             val rounded = ma.roundToInt()
             if (abs(rounded) >= 1000) {
@@ -138,11 +166,10 @@ class VoltLogTileService : TileService() {
                 return "$ampsText • $wattText"
             } else {
                 val sign = if (rounded > 0) "+" else ""
-                val tempText = String.format(Locale.getDefault(), "%.0f°C", cleanTempC)
                 return "$sign$rounded mA • $tempText"
             }
         }
-        return "${reading.levelPercent}% • ${String.format(Locale.getDefault(), "%.0f°C", cleanTempC)}"
+        return "${reading.levelPercent}% • $tempText"
     }
 
     private inline fun <T> runCatchingNonCancellation(block: () -> T): Result<T> {
