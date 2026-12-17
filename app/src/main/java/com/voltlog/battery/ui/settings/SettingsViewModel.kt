@@ -12,10 +12,15 @@ import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.LiveBatteryReading
+import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
+import com.voltlog.battery.monitor.PrivilegedBatteryInfo
+import com.voltlog.battery.monitor.VoltLogTileService
+import com.voltlog.battery.widget.VoltLogGlanceWidget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,32 +48,44 @@ data class SettingsUiState(
     val liveReading: LiveBatteryReading? = null,
     val sampleCount: Int = 0,
     val sessionCount: Int = 0,
-    val isExporting: Boolean = false
+    val isExporting: Boolean = false,
+    val privilegedBatteryInfo: PrivilegedBatteryInfo = PrivilegedBatteryInfo(false)
 )
 
 class SettingsViewModel(
     private val batteryRepository: BatteryRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
     private val _exportEvents = MutableSharedFlow<ExportEvent>(extraBufferCapacity = 1)
     val exportEvents: SharedFlow<ExportEvent> = _exportEvents.asSharedFlow()
 
     private val _isExporting = MutableStateFlow(false)
+    private val _privilegedInfo = MutableStateFlow(PrivilegedBatteryInfo(false))
 
-    val uiState: StateFlow<SettingsUiState> = combine(
+    private val coreSettingsFlow = combine(
         settingsRepository.settingsFlow,
         batteryRepository.liveReading,
         batteryRepository.observeSampleCount(),
-        batteryRepository.observeSessionCount(),
-        _isExporting
-    ) { settings, live, samples, sessions, exporting ->
+        batteryRepository.observeSessionCount()
+    ) { settings, live, samples, sessions ->
         SettingsUiState(
             settings = settings,
             liveReading = live,
             sampleCount = samples,
-            sessionCount = sessions,
-            isExporting = exporting
+            sessionCount = sessions
+        )
+    }
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        coreSettingsFlow,
+        _isExporting,
+        _privilegedInfo
+    ) { base, exporting, privInfo ->
+        base.copy(
+            isExporting = exporting,
+            privilegedBatteryInfo = privInfo
         )
     }.stateIn(
         scope = viewModelScope,
@@ -82,20 +99,23 @@ class SettingsViewModel(
             if (mode == CurrentSignMode.AUTO) {
                 settingsRepository.resetDetectedPolarity()
             }
-            runCatching { batteryRepository.captureLivePreview() }
+            runCatchingNonCancellation { batteryRepository.captureLivePreview() }
         }
     }
 
     fun refreshDiagnostics() {
         viewModelScope.launch {
-            runCatching { batteryRepository.captureLivePreview() }
+            runCatchingNonCancellation { batteryRepository.captureLivePreview() }
+            _privilegedInfo.value = runCatching {
+                batteryRepository.readPrivilegedBatteryInfo()
+            }.getOrDefault(PrivilegedBatteryInfo(false))
         }
     }
 
     fun setUnitMode(mode: CurrentUnitMode) {
         viewModelScope.launch {
             settingsRepository.setUnitMode(mode)
-            runCatching { batteryRepository.captureLivePreview() }
+            runCatchingNonCancellation { batteryRepository.captureLivePreview() }
         }
     }
 
@@ -114,6 +134,78 @@ class SettingsViewModel(
     fun setRetentionDays(days: Int) {
         viewModelScope.launch {
             settingsRepository.setRetentionDays(days)
+        }
+    }
+
+    fun setChargeAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setChargeAlarmEnabled(enabled)
+        }
+    }
+
+    fun setChargeTargetPercent(percent: Int) {
+        viewModelScope.launch {
+            settingsRepository.setChargeTargetPercent(percent)
+        }
+    }
+
+    fun setLowBatteryAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setLowBatteryAlarmEnabled(enabled)
+        }
+    }
+
+    fun setLowBatteryPercent(percent: Int) {
+        viewModelScope.launch {
+            settingsRepository.setLowBatteryPercent(percent)
+        }
+    }
+
+    fun setHighTempAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setHighTempAlarmEnabled(enabled)
+        }
+    }
+
+    fun setHighTempCelsius(tempC: Int) {
+        viewModelScope.launch {
+            settingsRepository.setHighTempCelsius(tempC)
+        }
+    }
+
+    fun setColdChargeWarningEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setColdChargeWarningEnabled(enabled)
+        }
+    }
+
+    fun setThermalThrottleAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setThermalThrottleAlertEnabled(enabled)
+        }
+    }
+
+    fun setStatusIconMode(mode: StatusIconMode) {
+        viewModelScope.launch {
+            settingsRepository.setStatusIconMode(mode)
+        }
+    }
+
+    fun onLanguageChanged(context: Context) {
+        val appCtx = context.applicationContext
+        VoltLogTileService.requestRefresh(appCtx)
+        applicationScope.launch {
+            VoltLogGlanceWidget.updateIfPlaced(appCtx)
+        }
+    }
+
+    private inline fun <T> runCatchingNonCancellation(block: () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -163,7 +255,8 @@ class SettingsViewModel(
             initializer {
                 SettingsViewModel(
                     batteryRepository = container.batteryRepository,
-                    settingsRepository = container.settingsRepository
+                    settingsRepository = container.settingsRepository,
+                    applicationScope = container.applicationScope
                 )
             }
         }

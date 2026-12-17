@@ -21,7 +21,9 @@ data class LiveBatteryReading(
     val mode: SessionMode,
     val rawCurrentNow: Int?,
     val rawCurrentAvg: Int?,
-    val detectedPolarity: DetectedPolarity
+    val detectedPolarity: DetectedPolarity,
+    val thermalState: ThermalState = ThermalState.NONE,
+    val thermalHeadroom: Float? = null
 ) {
     val temperatureC: Double
         get() = temperatureTenthsC / 10.0

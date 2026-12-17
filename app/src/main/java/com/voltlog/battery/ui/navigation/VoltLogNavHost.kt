@@ -32,6 +32,7 @@ import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.ui.analytics.AnalyticsScreen
 import com.voltlog.battery.ui.analytics.AnalyticsViewModel
+import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
 import com.voltlog.battery.ui.dashboard.DashboardScreen
 import com.voltlog.battery.ui.dashboard.DashboardViewModel
 import com.voltlog.battery.ui.sessions.SessionDetailScreen
@@ -65,6 +66,9 @@ fun VoltLogNavHost(container: VoltLogContainer) {
 
     val dashboardViewModel: DashboardViewModel = viewModel(
         factory = DashboardViewModel.factory(container)
+    )
+    val benchmarkViewModel: ChargerBenchmarkViewModel = viewModel(
+        factory = ChargerBenchmarkViewModel.factory(container)
     )
     val analyticsViewModel: AnalyticsViewModel = viewModel(
         factory = AnalyticsViewModel.factory(container)
@@ -117,7 +121,10 @@ fun VoltLogNavHost(container: VoltLogContainer) {
                 .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
         ) {
             composable(TopLevelDestination.LIVE.route) {
-                DashboardScreen(viewModel = dashboardViewModel)
+                DashboardScreen(
+                    viewModel = dashboardViewModel,
+                    benchmarkViewModel = benchmarkViewModel
+                )
             }
             composable(TopLevelDestination.ANALYTICS.route) {
                 AnalyticsScreen(viewModel = analyticsViewModel)

@@ -156,4 +156,105 @@
     <string name="diag_raw_current">Neapstrādāts CURRENT_NOW</string>
     <string name="diag_raw_counter">Neapstrādāts CHARGE_COUNTER</string>
     <string name="diag_db_stats">Datubāze</string>
+    <string name="diag_adb_section">Aparatūras veselība (pēc izvēles ADB)</string>
+    <string name="diag_soh">HAL veselības stāvoklis</string>
+    <string name="diag_mfg_date">Ražošanas datums</string>
+    <string name="diag_first_usage">Pirmās lietošanas datums</string>
+    <string name="diag_adb_hint">Android ierobežo HAL State of Health ar BATTERY_STATS atļauju. Pieredzējuši lietotāji to var atbloķēt caur ADB:</string>
+    <string name="action_copy">Kopēt</string>
+    <string name="copied_to_clipboard">Nokopēts starpliktuvē.</string>
+
+    <!-- Smart Alerts & Thermal Monitor -->
+    <string name="alert_channel_name">Baterijas brīdinājumi</string>
+    <string name="alert_channel_desc">Brīdinājumi par uzlādes mērķi, zemu līmeni, pārkaršanu, aukstu uzlādi un termālo throttling.</string>
+    <string name="alert_charge_target_title">Sasniegts uzlādes mērķis (%1$d%%)</string>
+    <string name="alert_charge_target_body">Baterija sasniedza %1$d%% limitu. Atvieno lādētāju, lai samazinātu nolietojumu.</string>
+    <string name="alert_low_battery_title">Zems baterijas līmenis (%1$d%%)</string>
+    <string name="alert_low_battery_body">Baterija nokritusies līdz %1$d%% vai zemāk.</string>
+    <string name="alert_high_temp_title">Augsta baterijas temperatūra (%1$s)</string>
+    <string name="alert_high_temp_body">Baterija pārsniedza %1$d °C slieksni. Ļauj ierīcei atdzist.</string>
+    <string name="alert_cold_charge_title">Aukstas uzlādes brīdinājums (%1$s)</string>
+    <string name="alert_cold_charge_body">Uzlāde zem 5 °C rada litija pārklājuma un neatgriezeniska nolietojuma risku.</string>
+    <string name="alert_thermal_throttle_title">Konstatēts termālais throttling</string>
+    <string name="alert_thermal_throttle_body">Sistēma ziņo par spēcīgu termālo ierobežojumu pie %1$s.</string>
+    <string name="thermal_nominal">Normāla</string>
+    <string name="thermal_warm">Silta</string>
+    <string name="thermal_throttling">Throttling</string>
+    <string name="thermal_critical">Kritiska</string>
+    <string name="thermal_headroom_format">Rezerve %1$d%%</string>
+
+    <string name="section_alerts">Gudrie brīdinājumi un aizsardzība</string>
+    <string name="setting_charge_alarm">Uzlādes mērķa signāls</string>
+    <string name="setting_charge_alarm_desc">Paziņo vienreiz, kad uzlāde sasniedz izvēlēto limitu (ar histerēzi)</string>
+    <string name="setting_low_battery_alarm">Zema līmeņa brīdinājums</string>
+    <string name="setting_high_temp_alarm">Augstas temperatūras brīdinājums</string>
+    <string name="setting_cold_charge_warning">Aukstas uzlādes brīdinājums (≤ 5 °C)</string>
+    <string name="setting_cold_charge_desc">Brīdina par litija pārklājuma risku, lādējot aukstumā</string>
+    <string name="setting_thermal_throttle_alert">Termālā throttling brīdinājums</string>
+    <string name="setting_thermal_throttle_desc">Brīdina, kad Android ziņo par Severe vai Critical termālo statusu</string>
+
+    <!-- Battery Health & Wear -->
+    <string name="section_battery_health">Baterijas veselība un nolietojums</string>
+    <string name="health_measured_capacity">Izmērītā ietilpība</string>
+    <string name="health_wear_cycles_30d">Ķīmiskais nolietojums (30d)</string>
+    <string name="health_wear_cycles_value">%1$.2f cikli</string>
+    <string name="health_qualifying_sessions">Kalibrēts no %1$d sesijām (kopā %2$d%%)</string>
+    <string name="health_insufficient_hint" formatted="false">Pabeidz vismaz vienu uzlādes sesiju ≥ 15% ar aktīvu fona logošanu, lai aprēķinātu patieso mAh ietilpību.</string>
+    <string name="health_confidence_insufficient">Nepietiek datu</string>
+    <string name="health_confidence_low">Zema ticamība</string>
+    <string name="health_confidence_medium">Vidēja ticamība</string>
+    <string name="health_confidence_high">Augsta ticamība</string>
+    <string name="health_trend_title">Ietilpības tendence (mAh)</string>
+    <string name="health_80_tip" formatted="false">Uzlāde 20% → 80% rada ~0.20 nolietojuma ciklu pret ~0.85 līdz 100%.</string>
+
+    <!-- Charger & Cable Benchmark -->
+    <string name="benchmark_title">Lādētāja un kabeļa tests</string>
+    <string name="benchmark_subtitle">60 sek. USB-PD / Qi2 jaudas un stabilitātes mērījums</string>
+    <string name="benchmark_open_button">Testēt lādētāju</string>
+    <string name="benchmark_label_hint">Lādētāja / kabeļa nosaukums (piem., Google 45W PPS)</string>
+    <string name="benchmark_start">Sākt 60s testu</string>
+    <string name="benchmark_stop_save">Apturēt un saglabāt</string>
+    <string name="benchmark_cancel">Atcelt</string>
+    <string name="benchmark_not_charging_hint">Pieslēdz lādētāju, lai izmērītu reālo uzlādes jaudu un strāvas stabilitāti.</string>
+    <string name="benchmark_running_progress">Testē… %1$ds / %2$ds</string>
+    <string name="benchmark_stability">Stabilitāte</string>
+    <string name="benchmark_temp_delta">Temp. Δ</string>
+    <string name="benchmark_saved_title">Saglabātie testi</string>
+    <string name="benchmark_empty">Vēl nav saglabātu lādētāju testu. Pieslēdz lādētāju vai USB-C kabeli un palaid 60 sekunžu testu salīdzināšanai.</string>
+    <string name="benchmark_saved_msg">Tests saglabāts.</string>
+    <string name="benchmark_preset_pd">USB-PD PPS</string>
+    <string name="benchmark_preset_qi">Bezvadu Qi2</string>
+    <string name="benchmark_preset_usb">USB ports</string>
+
+    <!-- Widgets, Quick Settings Tile & Status Bar Icon -->
+    <string name="widget_name">VoltLog telemetrija</string>
+    <string name="widget_description" formatted="false">Reāllaika baterijas %, strāva (mA), jauda (W), temperatūra, ETA un nakts Deep Sleep %.</string>
+    <string name="widget_eta_80_short" formatted="false">80% pēc</string>
+    <string name="widget_eta_full_short">Pilna pēc</string>
+    <string name="widget_eta_empty_short">Atlicis</string>
+    <string name="widget_status_logging">Logošana aktīva</string>
+    <string name="widget_status_paused">Apturēts</string>
+    <string name="tile_subtitle_paused">Apturēts</string>
+    <string name="tile_subtitle_active">Aktīvs</string>
+    <string name="section_status_bar">Statusa josla un logrīki</string>
+    <string name="setting_status_icon_mode">Dinamiskā statusa joslas ikona</string>
+    <string name="status_icon_battery">Baterijas ikona</string>
+    <string name="status_icon_current">Strāva (mA)</string>
+    <string name="status_icon_power">Jauda (W)</string>
+    <string name="status_icon_temp">Temp. (°C)</string>
+
+    <!-- Per-App Drain Attribution -->
+    <string name="section_app_drain">Patēriņš pa aplikācijām</string>
+    <string name="app_drain_opt_in_title">Noskaidro, kuras lietotnes tērē bateriju</string>
+    <string name="app_drain_opt_in_desc" formatted="false">Piešķir brīvprātīgu Android Usage Access atļauju, lai sasaistītu aktīvās lietotnes ar VoltLog mA mērījumiem. 100% lokāli ierīcē.</string>
+    <string name="app_drain_enable_button">Ieslēgt Usage Access</string>
+    <string name="app_drain_empty">Šajā periodā vēl nav reģistrēta aktīva lietotņu izlāde.</string>
+    <string name="app_drain_subtitle">Aprēķināts ierīcē no aktīvā laika × reāllaika mA</string>
+
+    <!-- Overnight Standby Scorecard -->
+    <string name="section_overnight_scorecard">Nakts dīkstāves novērtējums</string>
+    <string name="overnight_drain_rate">Zuduma ātrums</string>
+    <string name="overnight_lost_charge">Kopā zaudēts</string>
+    <string name="overnight_wakelock_warning" formatted="false">Deep Sleep zem 75% — iespējami fona wakelock, kas modina telefonu.</string>
+    <string name="overnight_excellent_note">Veselīga nakts dīkstāve ar augstu Deep Sleep efektivitāti.</string>
 </resources>

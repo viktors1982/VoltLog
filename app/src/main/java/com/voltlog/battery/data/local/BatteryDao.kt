@@ -44,6 +44,52 @@ interface BatteryDao {
 
     @Query(
         """
+        SELECT * FROM battery_sessions
+        WHERE mode = 'CHARGING'
+        ORDER BY endTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    fun observeChargingSessions(limit: Int = 500): Flow<List<BatterySessionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM battery_sessions
+        WHERE mode = 'IDLE_SCREEN_OFF' AND isActive = 0
+        ORDER BY endTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    fun observeRecentCompletedIdleSessions(limit: Int = 20): Flow<List<BatterySessionEntity>>
+
+    @Query(
+        """
+        SELECT * FROM battery_sessions
+        WHERE mode = 'IDLE_SCREEN_OFF' AND isActive = 0
+        ORDER BY endTimeMs DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentCompletedIdleSessions(limit: Int = 15): List<BatterySessionEntity>
+
+    @Query(
+        """
+        SELECT * FROM (
+            SELECT * FROM battery_samples
+            WHERE timestampMs >= :sinceMs AND mode = 'DISCHARGING_ACTIVE' AND isScreenOn = 1
+            ORDER BY timestampMs DESC, id DESC
+            LIMIT :limit
+        )
+        ORDER BY timestampMs ASC, id ASC
+        """
+    )
+    suspend fun getRecentActiveDischargeSamplesSince(
+        sinceMs: Long,
+        limit: Int = 10_000
+    ): List<BatterySampleEntity>
+
+    @Query(
+        """
         SELECT COUNT(*) AS count,
                MIN(timestampMs) AS minTs,
                MAX(timestampMs) AS maxTs,

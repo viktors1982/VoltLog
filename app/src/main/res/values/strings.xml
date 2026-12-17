@@ -156,4 +156,105 @@
     <string name="diag_raw_current">Raw CURRENT_NOW</string>
     <string name="diag_raw_counter">Raw CHARGE_COUNTER</string>
     <string name="diag_db_stats">Database</string>
+    <string name="diag_adb_section">Hardware Health (Optional ADB)</string>
+    <string name="diag_soh">HAL State of Health</string>
+    <string name="diag_mfg_date">Manufacture Date</string>
+    <string name="diag_first_usage">First Usage Date</string>
+    <string name="diag_adb_hint">Android restricts HAL State of Health to BATTERY_STATS. Power users can unlock it via ADB:</string>
+    <string name="action_copy">Copy</string>
+    <string name="copied_to_clipboard">Copied to clipboard.</string>
+
+    <!-- Smart Alerts & Thermal Monitor -->
+    <string name="alert_channel_name">Battery Alerts</string>
+    <string name="alert_channel_desc">Alerts for charge target, low battery, overheating, cold charging, and thermal throttling.</string>
+    <string name="alert_charge_target_title">Charge target reached (%1$d%%)</string>
+    <string name="alert_charge_target_body">Battery reached your %1$d%% limit. Unplug to reduce high-voltage wear.</string>
+    <string name="alert_low_battery_title">Low battery (%1$d%%)</string>
+    <string name="alert_low_battery_body">Battery dropped to %1$d%% or below.</string>
+    <string name="alert_high_temp_title">High battery temperature (%1$s)</string>
+    <string name="alert_high_temp_body">Battery exceeded your %1$d °C threshold. Let the device cool down.</string>
+    <string name="alert_cold_charge_title">Cold charging warning (%1$s)</string>
+    <string name="alert_cold_charge_body">Charging below 5 °C risks lithium plating and permanent battery wear.</string>
+    <string name="alert_thermal_throttle_title">Thermal throttling detected</string>
+    <string name="alert_thermal_throttle_body">System reported severe thermal throttling at %1$s.</string>
+    <string name="thermal_nominal">Nominal</string>
+    <string name="thermal_warm">Warm</string>
+    <string name="thermal_throttling">Throttling</string>
+    <string name="thermal_critical">Critical</string>
+    <string name="thermal_headroom_format">Headroom %1$d%%</string>
+
+    <string name="section_alerts">Smart Alerts &amp; Protection</string>
+    <string name="setting_charge_alarm">Charge Target Alarm</string>
+    <string name="setting_charge_alarm_desc">Alert once when charging reaches your limit (with hysteresis)</string>
+    <string name="setting_low_battery_alarm">Low Battery Alarm</string>
+    <string name="setting_high_temp_alarm">High Temperature Alarm</string>
+    <string name="setting_cold_charge_warning">Cold Charging Warning (≤ 5 °C)</string>
+    <string name="setting_cold_charge_desc">Warns about lithium-plating risk when charging in freezing conditions</string>
+    <string name="setting_thermal_throttle_alert">Thermal Throttling Alert</string>
+    <string name="setting_thermal_throttle_desc">Alert when Android reports Severe or Critical thermal status</string>
+
+    <!-- Battery Health & Wear -->
+    <string name="section_battery_health">Battery Health &amp; Wear</string>
+    <string name="health_measured_capacity">Measured Capacity</string>
+    <string name="health_wear_cycles_30d">Chemical Wear (30d)</string>
+    <string name="health_wear_cycles_value">%1$.2f cycles</string>
+    <string name="health_qualifying_sessions">Calibrated from %1$d sessions (%2$d%% measured)</string>
+    <string name="health_insufficient_hint" formatted="false">Complete at least one charging session of ≥ 15% with background logging active to calibrate true mAh capacity.</string>
+    <string name="health_confidence_insufficient">Needs data</string>
+    <string name="health_confidence_low">Low confidence</string>
+    <string name="health_confidence_medium">Medium confidence</string>
+    <string name="health_confidence_high">High confidence</string>
+    <string name="health_trend_title">Capacity Trend (mAh)</string>
+    <string name="health_80_tip" formatted="false">Charging 20% → 80% uses ~0.20 wear cycles vs ~0.85 to 100%.</string>
+
+    <!-- Charger & Cable Benchmark -->
+    <string name="benchmark_title">Charger &amp; Cable Benchmark</string>
+    <string name="benchmark_subtitle">60-second USB-PD / Qi2 power &amp; stability test</string>
+    <string name="benchmark_open_button">Test Charger</string>
+    <string name="benchmark_label_hint">Charger / cable name (e.g. Google 45W PPS)</string>
+    <string name="benchmark_start">Start 60s Test</string>
+    <string name="benchmark_stop_save">Stop &amp; Save</string>
+    <string name="benchmark_cancel">Cancel</string>
+    <string name="benchmark_not_charging_hint">Connect a charger to measure real charging power and current stability.</string>
+    <string name="benchmark_running_progress">Testing… %1$ds / %2$ds</string>
+    <string name="benchmark_stability">Stability</string>
+    <string name="benchmark_temp_delta">Temp Δ</string>
+    <string name="benchmark_saved_title">Saved Benchmarks</string>
+    <string name="benchmark_empty">No charger benchmarks yet. Plug in a charger or USB-C cable and run a 60-second test to compare speeds.</string>
+    <string name="benchmark_saved_msg">Benchmark saved.</string>
+    <string name="benchmark_preset_pd">USB-PD PPS</string>
+    <string name="benchmark_preset_qi">Wireless Qi2</string>
+    <string name="benchmark_preset_usb">USB Port</string>
+
+    <!-- Widgets, Quick Settings Tile & Status Bar Icon -->
+    <string name="widget_name">VoltLog Telemetry</string>
+    <string name="widget_description" formatted="false">Live battery percentage, current (mA), power (W), temperature, ETA, and overnight Deep Sleep %.</string>
+    <string name="widget_eta_80_short" formatted="false">80% in</string>
+    <string name="widget_eta_full_short">Full in</string>
+    <string name="widget_eta_empty_short">Left</string>
+    <string name="widget_status_logging">Logging active</string>
+    <string name="widget_status_paused">Paused</string>
+    <string name="tile_subtitle_paused">Paused</string>
+    <string name="tile_subtitle_active">Active</string>
+    <string name="section_status_bar">Status Bar &amp; Surfaces</string>
+    <string name="setting_status_icon_mode">Live Status Bar Icon</string>
+    <string name="status_icon_battery">Battery Icon</string>
+    <string name="status_icon_current">Current (mA)</string>
+    <string name="status_icon_power">Power (W)</string>
+    <string name="status_icon_temp">Temp (°C)</string>
+
+    <!-- Per-App Drain Attribution -->
+    <string name="section_app_drain">App Battery Usage</string>
+    <string name="app_drain_opt_in_title">See which apps drain your battery</string>
+    <string name="app_drain_opt_in_desc" formatted="false">Grant optional Android Usage Access to correlate foreground apps with VoltLog\'s live mA readings. 100% on-device.</string>
+    <string name="app_drain_enable_button">Enable Usage Access</string>
+    <string name="app_drain_empty">No foreground discharging app usage recorded in this window yet.</string>
+    <string name="app_drain_subtitle">Correlated on-device from foreground time × live mA</string>
+
+    <!-- Overnight Standby Scorecard -->
+    <string name="section_overnight_scorecard">Overnight Standby Scorecard</string>
+    <string name="overnight_drain_rate">Drain Rate</string>
+    <string name="overnight_lost_charge">Total Lost</string>
+    <string name="overnight_wakelock_warning" formatted="false">Deep Sleep below 75% — background wakelocks may be keeping the phone awake.</string>
+    <string name="overnight_excellent_note">Healthy overnight standby with strong Deep Sleep efficiency.</string>
 </resources>

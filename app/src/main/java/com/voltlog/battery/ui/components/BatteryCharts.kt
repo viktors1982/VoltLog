@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.voltlog.battery.R
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.LiveBatteryReading
+import com.voltlog.battery.domain.HealthTrendPoint
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.ui.theme.FullTeal
@@ -254,6 +255,7 @@ fun BatteryLevelTimelineChart(
 
     val minTs = points.first().timestampMs
     val maxTs = points.last().timestampMs
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
@@ -263,7 +265,6 @@ fun BatteryLevelTimelineChart(
         ) {
             val w = size.width
             val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
             listOf(20, 50, 80).forEach { pct ->
                 val y = h - (pct / 100f) * h
@@ -362,6 +363,7 @@ fun CurrentOrPowerHistoryChart(
 
     val minTs = validSamples.first().timestampMs
     val maxTs = validSamples.last().timestampMs
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -389,7 +391,6 @@ fun CurrentOrPowerHistoryChart(
         ) {
             val w = size.width
             val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
             fun mapY(v: Double): Float {
                 val frac = ((v - yMin) / yRange).toFloat().coerceIn(0f, 1f)
@@ -494,6 +495,7 @@ fun TemperatureHistoryChart(
     val minTs = points.first().timestampMs
     val maxTs = points.last().timestampMs
     val tempPath = remember { Path() }
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -520,7 +522,6 @@ fun TemperatureHistoryChart(
         ) {
             val w = size.width
             val h = size.height
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
             fun mapY(t: Double): Float {
                 val frac = ((t - minT) / tRange).toFloat().coerceIn(0f, 1f)
@@ -646,6 +647,109 @@ fun ModeBreakdownBar(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun BatteryHealthTrendChart(
+    points: List<HealthTrendPoint>,
+    designCapacityMah: Int,
+    modifier: Modifier = Modifier
+) {
+    val displayPoints = remember(points) { downsampleEvenly(points, maxPoints = 40) }
+    if (displayPoints.size < 2) return
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val linePath = remember { Path() }
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+
+    val capacities = remember(displayPoints) { displayPoints.map { it.estimatedCapacityMah } }
+    val designDouble = designCapacityMah.coerceAtLeast(500).toDouble()
+    val rawMin = min(capacities.minOrNull() ?: designDouble, designDouble * 0.85)
+    val rawMax = max(capacities.maxOrNull() ?: designDouble, designDouble * 1.02)
+    val yMin = rawMin - 120.0
+    val yMax = rawMax + 120.0
+    val yRange = (yMax - yMin).coerceAtLeast(300.0)
+    val minTs = displayPoints.first().timestampMs
+    val maxTs = displayPoints.last().timestampMs
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.health_trend_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = labelColor
+            )
+            Text(
+                text = "${FormatUtils.formatMah(capacities.minOrNull())} – ${FormatUtils.formatMah(capacities.maxOrNull())}",
+                style = MaterialTheme.typography.labelMedium,
+                color = FullTeal
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(105.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+
+            fun mapY(v: Double): Float {
+                val frac = ((v - yMin) / yRange).toFloat().coerceIn(0f, 1f)
+                return h - (frac * h)
+            }
+
+            // Nominal design capacity reference line
+            val designY = mapY(designDouble)
+            drawLine(
+                color = gridColor.copy(alpha = 0.8f),
+                start = Offset(0f, designY),
+                end = Offset(w, designY),
+                strokeWidth = 1.5f,
+                pathEffect = dash
+            )
+
+            linePath.reset()
+            displayPoints.forEachIndexed { idx, pt ->
+                val x = mapTimeX(pt.timestampMs, idx, displayPoints.size, minTs, maxTs, w)
+                val y = mapY(pt.estimatedCapacityMah)
+                if (idx == 0) linePath.moveTo(x, y) else linePath.lineTo(x, y)
+            }
+            drawPath(
+                path = linePath,
+                color = FullTeal,
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            displayPoints.forEachIndexed { idx, pt ->
+                val x = mapTimeX(pt.timestampMs, idx, displayPoints.size, minTs, maxTs, w)
+                val y = mapY(pt.estimatedCapacityMah)
+                drawCircle(
+                    color = FullTeal,
+                    radius = 4.5f,
+                    center = Offset(x, y)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = FormatUtils.formatDateOnly(minTs),
+                style = MaterialTheme.typography.labelMedium,
+                color = labelColor
+            )
+            Text(
+                text = FormatUtils.formatDateOnly(maxTs),
+                style = MaterialTheme.typography.labelMedium,
+                color = labelColor
+            )
         }
     }
 }

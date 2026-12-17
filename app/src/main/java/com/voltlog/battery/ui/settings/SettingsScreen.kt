@@ -1,6 +1,7 @@
 package com.voltlog.battery.ui.settings
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
@@ -40,6 +42,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -72,10 +77,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
+import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
+import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.util.AppLanguage
 import com.voltlog.battery.util.AppLocaleManager
@@ -106,11 +114,13 @@ fun SettingsScreen(
     val errorPrefix = stringResource(R.string.export_error)
     val savedMsg = stringResource(R.string.setting_saved)
     val clearedMsg = stringResource(R.string.data_cleared)
+    val copiedMsg = stringResource(R.string.copied_to_clipboard)
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 selectedLanguage = AppLocaleManager.getCurrentLanguage(context)
+                viewModel.refreshDiagnostics()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -238,6 +248,7 @@ fun SettingsScreen(
                                     if (selectedLanguage != language) {
                                         selectedLanguage = language
                                         AppLocaleManager.setLanguage(context, language)
+                                        viewModel.onLanguageChanged(context)
                                     }
                                 },
                                 label = { Text(text = stringResource(resId)) }
@@ -247,7 +258,143 @@ fun SettingsScreen(
                 }
             }
 
-            // 1. Export section
+            // 1. Smart Alerts & Protection (Phase 1A)
+            item {
+                SectionHeader(title = stringResource(R.string.section_alerts))
+                SettingsCard {
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_charge_alarm),
+                        subtitle = stringResource(R.string.setting_charge_alarm_desc),
+                        checked = state.settings.chargeAlarmEnabled,
+                        onCheckedChange = { viewModel.setChargeAlarmEnabled(it) }
+                    )
+                    if (state.settings.chargeAlarmEnabled) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(75, 80, 85, 90, 95).forEach { pct ->
+                                FilterChip(
+                                    selected = state.settings.chargeTargetPercent == pct,
+                                    onClick = { viewModel.setChargeTargetPercent(pct) },
+                                    label = { Text("$pct%") }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_low_battery_alarm),
+                        subtitle = null,
+                        checked = state.settings.lowBatteryAlarmEnabled,
+                        onCheckedChange = { viewModel.setLowBatteryAlarmEnabled(it) }
+                    )
+                    if (state.settings.lowBatteryAlarmEnabled) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(10, 15, 20, 25).forEach { pct ->
+                                FilterChip(
+                                    selected = state.settings.lowBatteryPercent == pct,
+                                    onClick = { viewModel.setLowBatteryPercent(pct) },
+                                    label = { Text("$pct%") }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_high_temp_alarm),
+                        subtitle = null,
+                        checked = state.settings.highTempAlarmEnabled,
+                        onCheckedChange = { viewModel.setHighTempAlarmEnabled(it) }
+                    )
+                    if (state.settings.highTempAlarmEnabled) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(38, 40, 42, 45).forEach { tempC ->
+                                FilterChip(
+                                    selected = state.settings.highTempCelsius == tempC,
+                                    onClick = { viewModel.setHighTempCelsius(tempC) },
+                                    label = { Text("$tempC °C") }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_cold_charge_warning),
+                        subtitle = stringResource(R.string.setting_cold_charge_desc),
+                        checked = state.settings.coldChargeWarningEnabled,
+                        onCheckedChange = { viewModel.setColdChargeWarningEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_thermal_throttle_alert),
+                        subtitle = stringResource(R.string.setting_thermal_throttle_desc),
+                        checked = state.settings.thermalThrottleAlertEnabled,
+                        onCheckedChange = { viewModel.setThermalThrottleAlertEnabled(it) }
+                    )
+                }
+            }
+
+            // 2. Dynamic Status Bar Icon (Phase 2E)
+            item {
+                SectionHeader(title = stringResource(R.string.section_status_bar))
+                SettingsCard {
+                    Text(
+                        text = stringResource(R.string.setting_status_icon_mode),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val iconModes = listOf(
+                            StatusIconMode.BATTERY to R.string.status_icon_battery,
+                            StatusIconMode.CURRENT_MA to R.string.status_icon_current,
+                            StatusIconMode.POWER_W to R.string.status_icon_power,
+                            StatusIconMode.TEMPERATURE_C to R.string.status_icon_temp
+                        )
+                        iconModes.forEach { (mode, resId) ->
+                            FilterChip(
+                                selected = state.settings.statusIconMode == mode,
+                                onClick = { viewModel.setStatusIconMode(mode) },
+                                label = { Text(text = stringResource(resId)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Export section
             item {
                 SectionHeader(title = stringResource(R.string.section_export))
                 SettingsCard {
@@ -301,7 +448,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Sensor calibration
+            // 4. Sensor calibration
             item {
                 SectionHeader(title = stringResource(R.string.section_calibration))
                 SettingsCard {
@@ -391,7 +538,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Logging preferences
+            // 5. Logging preferences
             item {
                 SectionHeader(title = stringResource(R.string.section_logging))
                 SettingsCard {
@@ -458,7 +605,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Device diagnostics
+            // 6. Device diagnostics + Optional ADB HAL Health (Phase 3H)
             item {
                 SectionHeader(
                     title = stringResource(R.string.section_diagnostics),
@@ -506,9 +653,112 @@ fun SettingsScreen(
                         label = stringResource(R.string.diag_db_stats),
                         value = "${state.sampleCount} / ${state.sessionCount}"
                     )
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        )
+                        Text(
+                            text = stringResource(R.string.diag_adb_section),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val priv = state.privilegedBatteryInfo
+                        if (priv.hasBatteryStatsPermission || priv.stateOfHealthPercent != null) {
+                            KeyValueRow(
+                                label = stringResource(R.string.diag_soh),
+                                value = priv.stateOfHealthPercent?.let { "$it%" } ?: "—",
+                                valueColor = ChargingGreen
+                            )
+                        }
+                        if (priv.hasBatteryStatsPermission) {
+                            KeyValueRow(
+                                label = stringResource(R.string.diag_mfg_date),
+                                value = priv.manufacturingDateMs?.let { FormatUtils.formatDateOnly(it) } ?: "—"
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.diag_first_usage),
+                                value = priv.firstUsageDateMs?.let { FormatUtils.formatDateOnly(it) } ?: "—"
+                            )
+                        } else {
+                            val adbCmd = "adb shell pm grant ${context.packageName} android.permission.BATTERY_STATS"
+                            Text(
+                                text = stringResource(R.string.diag_adb_hint),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = adbCmd,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("VoltLog ADB", adbCmd))
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(copiedMsg)
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = stringResource(R.string.action_copy),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AlertSwitchRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 

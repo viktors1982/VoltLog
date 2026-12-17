@@ -1,6 +1,8 @@
 package com.voltlog.battery.ui.analytics
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,12 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,9 +39,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -36,7 +54,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AnalyticsRange
+import com.voltlog.battery.domain.BatteryHealthReport
+import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.ModeAggregateSummary
+import com.voltlog.battery.domain.OvernightScorecard
+import com.voltlog.battery.ui.components.BatteryHealthTrendChart
 import com.voltlog.battery.ui.components.BatteryLevelTimelineChart
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.CurrentOrPowerHistoryChart
@@ -45,11 +67,14 @@ import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.ModeBreakdownBar
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
+import com.voltlog.battery.ui.components.healthConfidenceLabel
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
+import com.voltlog.battery.ui.theme.FullTeal
 import com.voltlog.battery.ui.theme.IdleIndigo
 import com.voltlog.battery.ui.theme.TempAmber
 import com.voltlog.battery.ui.theme.TempHotRed
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +84,7 @@ fun AnalyticsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = LocalContext.current
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -96,6 +122,26 @@ fun AnalyticsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Phase 1B: Multi-session Battery Health & Wear card
+            val healthReport = state.healthReport
+            if (healthReport != null) {
+                item {
+                    BatteryHealthCard(
+                        report = healthReport,
+                        designCapacityMah = state.designCapacityMah
+                    )
+                }
+            }
+
+            // Phase 3G: Overnight Standby Scorecard (>= 3h screen-off idle)
+            val overnight = state.overnightScorecard
+            if (overnight != null) {
+                item {
+                    OvernightScorecardCard(scorecard = overnight)
+                }
+            }
+
+            // Range filter selector
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -115,6 +161,17 @@ fun AnalyticsScreen(
                         )
                     }
                 }
+            }
+
+            // Phase 3F: Per-App Drain Attribution (opt-in Usage Access)
+            item {
+                AppDrainSectionCard(
+                    hasUsageAccess = state.hasUsageAccess,
+                    items = state.appDrainItems,
+                    onEnableUsageAccess = {
+                        runCatching { context.startActivity(viewModel.createUsageAccessIntent()) }
+                    }
+                )
             }
 
             val summary = state.summary
@@ -225,6 +282,387 @@ fun AnalyticsScreen(
                         ) {
                             TemperatureHistoryChart(samples = state.samples)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryHealthCard(
+    report: BatteryHealthReport,
+    designCapacityMah: Int
+) {
+    val confidenceColor = when (report.confidence) {
+        HealthConfidence.HIGH -> ChargingGreen
+        HealthConfidence.MEDIUM -> FullTeal
+        HealthConfidence.LOW -> TempAmber
+        HealthConfidence.INSUFFICIENT -> MaterialTheme.colorScheme.outline
+    }
+
+    val healthColor = when {
+        report.healthPercent == null -> MaterialTheme.colorScheme.onSurface
+        report.healthPercent >= 90.0 -> ChargingGreen
+        report.healthPercent >= 80.0 -> FullTeal
+        else -> TempAmber
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.HealthAndSafety,
+                        contentDescription = null,
+                        tint = FullTeal,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.section_battery_health),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                StatusPillBadge(
+                    text = healthConfidenceLabel(report.confidence),
+                    color = confidenceColor
+                )
+            }
+
+            if (report.measuredFullCapacityMah != null && report.healthPercent != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.health_measured_capacity),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${FormatUtils.formatMah(report.measuredFullCapacityMah)} / $designCapacityMah mAh",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = FormatUtils.formatPercent(report.healthPercent),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = healthColor
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = { (report.healthPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = healthColor,
+                    trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                )
+
+                Text(
+                    text = stringResource(
+                        R.string.health_qualifying_sessions,
+                        report.qualifyingSessionCount,
+                        report.totalPercentMeasured
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.health_insufficient_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            KeyValueRow(
+                label = stringResource(R.string.health_wear_cycles_30d),
+                value = stringResource(R.string.health_wear_cycles_value, report.estimatedWearCycles30d),
+                valueColor = if (report.estimatedWearCycles30d > 20.0) TempAmber else ChargingGreen
+            )
+
+            Text(
+                text = stringResource(R.string.health_80_tip),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (report.trendPoints.size >= 2) {
+                Spacer(modifier = Modifier.height(4.dp))
+                BatteryHealthTrendChart(
+                    points = report.trendPoints,
+                    designCapacityMah = designCapacityMah
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OvernightScorecardCard(
+    scorecard: OvernightScorecard
+) {
+    val gradeColor = FormatUtils.overnightGradeColor(scorecard.grade)
+    val session = scorecard.session
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bedtime,
+                            contentDescription = null,
+                            tint = IdleIndigo,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.section_overnight_scorecard),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = "${FormatUtils.formatDateTime(session.startTimeMs)} – ${FormatUtils.formatShortTime(session.endTimeMs)} (${FormatUtils.formatDurationMs(scorecard.metrics.durationMs)})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(gradeColor.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = scorecard.grade.badge,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = gradeColor
+                    )
+                }
+            }
+
+            val drainRateText = if (!scorecard.drainPercentPerHour.isFinite() || scorecard.drainPercentPerHour < 0.005) {
+                String.format(Locale.getDefault(), "%.2f %%/h", 0.0)
+            } else {
+                String.format(Locale.getDefault(), "-%.2f %%/h", scorecard.drainPercentPerHour)
+            }
+            KeyValueRow(
+                label = stringResource(R.string.overnight_drain_rate),
+                value = drainRateText,
+                valueColor = gradeColor
+            )
+            KeyValueRow(
+                label = stringResource(R.string.label_deep_sleep),
+                value = FormatUtils.formatPercent(scorecard.deepSleepPercent),
+                valueColor = when {
+                    scorecard.deepSleepPercent == null -> MaterialTheme.colorScheme.onSurface
+                    scorecard.deepSleepPercent >= 90.0 -> ChargingGreen
+                    scorecard.deepSleepPercent >= 75.0 -> TempAmber
+                    else -> TempHotRed
+                }
+            )
+            KeyValueRow(
+                label = stringResource(R.string.label_avg_current),
+                value = FormatUtils.formatSignedMa(scorecard.avgCurrentMa)
+            )
+            KeyValueRow(
+                label = stringResource(R.string.overnight_lost_charge),
+                value = FormatUtils.formatMah(scorecard.totalLostMah)
+            )
+
+            if (scorecard.hasWakelockWarning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = TempHotRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.overnight_wakelock_warning),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TempHotRed
+                    )
+                }
+            } else if (scorecard.drainPercentPerHour < 0.8) {
+                Text(
+                    text = stringResource(R.string.overnight_excellent_note),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ChargingGreen
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppDrainSectionCard(
+    hasUsageAccess: Boolean,
+    items: List<AppDrainUiItem>,
+    onEnableUsageAccess: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = DischargingCoral,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.section_app_drain),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (hasUsageAccess) {
+                        Text(
+                            text = stringResource(R.string.app_drain_subtitle),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (!hasUsageAccess) {
+                Text(
+                    text = stringResource(R.string.app_drain_opt_in_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.app_drain_opt_in_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(onClick = onEnableUsageAccess) {
+                    Text(text = stringResource(R.string.app_drain_enable_button))
+                }
+            } else if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.app_drain_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val maxMah = items.maxOfOrNull { it.stat.estimatedDrainMah }?.coerceAtLeast(1.0) ?: 1.0
+                items.forEachIndexed { idx, item ->
+                    val stat = item.stat
+                    val barFrac = (stat.estimatedDrainMah / maxMah).toFloat().coerceIn(0.05f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.appName,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            val pctText = when {
+                                !stat.estimatedPercentDrain.isFinite() || stat.estimatedPercentDrain <= 0.0 ->
+                                    String.format(Locale.getDefault(), "%.1f%%", 0.0)
+                                stat.estimatedPercentDrain < 0.05 ->
+                                    String.format(Locale.getDefault(), "<%.1f%%", 0.1)
+                                else ->
+                                    String.format(Locale.getDefault(), "-%.1f%%", stat.estimatedPercentDrain)
+                            }
+                            Text(
+                                text = "${FormatUtils.formatMah(stat.estimatedDrainMah)} ($pctText)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                color = DischargingCoral
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { barFrac },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = DischargingCoral,
+                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        )
+                        Text(
+                            text = "${FormatUtils.formatDurationMs(stat.foregroundDurationMs)} • ${stringResource(R.string.label_avg_short)} ${FormatUtils.formatSignedMa(stat.avgDrainMa)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (idx < items.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     }
                 }
             }

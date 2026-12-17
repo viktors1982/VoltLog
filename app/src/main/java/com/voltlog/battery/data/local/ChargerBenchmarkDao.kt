@@ -1,0 +1,23 @@
+package com.voltlog.battery.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ChargerBenchmarkDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(benchmark: ChargerBenchmarkEntity): Long
+
+    @Query("SELECT * FROM charger_benchmarks ORDER BY timestampMs DESC LIMIT :limit")
+    fun observeAll(limit: Int = 100): Flow<List<ChargerBenchmarkEntity>>
+
+    @Query("DELETE FROM charger_benchmarks WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM charger_benchmarks")
+    suspend fun clearAll()
+}

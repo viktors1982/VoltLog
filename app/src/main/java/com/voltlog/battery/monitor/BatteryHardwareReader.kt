@@ -3,22 +3,37 @@ package com.voltlog.battery.monitor
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.domain.BatterySignNormalizer
 import com.voltlog.battery.domain.SessionClassifier
 import kotlin.math.roundToInt
 
 /**
+ * Optional hardware diagnostics unlocked only when the user grants BATTERY_STATS via ADB
+ * (`adb shell pm grant <package> android.permission.BATTERY_STATS`) on Android 14+.
+ */
+data class PrivilegedBatteryInfo(
+    val hasBatteryStatsPermission: Boolean,
+    val stateOfHealthPercent: Int? = null,
+    val manufacturingDateMs: Long? = null,
+    val firstUsageDateMs: Long? = null
+)
+
+/**
  * Reads instantaneous battery hardware telemetry from Android's BatteryManager, sticky
- * ACTION_BATTERY_CHANGED intent, PowerManager, and monotonic system clocks.
+ * ACTION_BATTERY_CHANGED intent, PowerManager (including thermal status & headroom),
+ * and monotonic system clocks.
  */
 class BatteryHardwareReader(private val context: Context) {
 
@@ -26,6 +41,10 @@ class BatteryHardwareReader(private val context: Context) {
         context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     private val powerManager: PowerManager =
         context.getSystemService(Context.POWER_SERVICE) as PowerManager
+
+    private val headroomLock = Any()
+    private var lastHeadroomReadElapsedMs: Long = Long.MIN_VALUE
+    private var cachedThermalHeadroom: Float? = null
 
     fun readSnapshot(
         settings: VoltLogSettings,
@@ -88,6 +107,9 @@ class BatteryHardwareReader(private val context: Context) {
         val isScreenOn = screenOnOverride ?: powerManager.isInteractive
         val isPowerSaveMode = powerManager.isPowerSaveMode
 
+        val thermalState = readThermalState()
+        val thermalHeadroom = readThermalHeadroomCached(elapsedRealtimeMs)
+
         val normalized = BatterySignNormalizer.normalize(
             rawCurrentNow = rawCurrentNow,
             rawCurrentAvg = rawCurrentAvg,
@@ -126,11 +148,132 @@ class BatteryHardwareReader(private val context: Context) {
             mode = mode,
             rawCurrentNow = rawCurrentNow.takeIf { BatterySignNormalizer.isValidRawCurrent(it) },
             rawCurrentAvg = rawCurrentAvg.takeIf { BatterySignNormalizer.isValidRawCurrent(it) },
-            detectedPolarity = normalized.updatedPolarity
+            detectedPolarity = normalized.updatedPolarity,
+            thermalState = thermalState,
+            thermalHeadroom = thermalHeadroom
         )
     }
 
+    /**
+     * Reads Android 14+ HAL battery health properties.
+     * - On Android 16+ where `state_of_health_public` is enabled, `BATTERY_PROPERTY_STATE_OF_HEALTH`
+     *   may be readable without extra permissions.
+     * - Manufacturing date & first usage date (and SoH on Android 14–15) require the user to
+     *   explicitly grant `android.permission.BATTERY_STATS` via ADB. Safe no-op without permission.
+     */
+    fun readPrivilegedBatteryInfo(): PrivilegedBatteryInfo {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return PrivilegedBatteryInfo(hasBatteryStatsPermission = false)
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            PERMISSION_BATTERY_STATS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val sohPropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_STATE_OF_HEALTH", PROP_ID_STATE_OF_HEALTH)
+        val soh = runCatching {
+            batteryManager.getIntProperty(sohPropertyId).takeIf { it in 1..100 }
+        }.getOrNull()
+
+        if (!granted) {
+            return PrivilegedBatteryInfo(
+                hasBatteryStatsPermission = false,
+                stateOfHealthPercent = soh
+            )
+        }
+
+        val mfgPropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_MANUFACTURING_DATE", PROP_ID_MANUFACTURING_DATE)
+        val firstUsePropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_FIRST_USAGE_DATE", PROP_ID_FIRST_USAGE_DATE)
+
+        val mfgMs = runCatching {
+            val sec = batteryManager.getLongProperty(mfgPropertyId)
+            normalizeEpochSecondsToMs(sec)
+        }.getOrNull()
+
+        val firstUseMs = runCatching {
+            val sec = batteryManager.getLongProperty(firstUsePropertyId)
+            normalizeEpochSecondsToMs(sec)
+        }.getOrNull()
+
+        return PrivilegedBatteryInfo(
+            hasBatteryStatsPermission = true,
+            stateOfHealthPercent = soh,
+            manufacturingDateMs = mfgMs,
+            firstUsageDateMs = firstUseMs
+        )
+    }
+
+    private fun readThermalState(): ThermalState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ThermalState.UNKNOWN
+        return runCatching {
+            mapThermalStatus(powerManager.currentThermalStatus)
+        }.getOrDefault(ThermalState.UNKNOWN)
+    }
+
+    /**
+     * Android rate-limits `PowerManager.getThermalHeadroom(int)` (~once per 10 seconds),
+     * returning NaN if called too frequently. Cache the last valid value for 12 seconds.
+     */
+    private fun readThermalHeadroomCached(elapsedRealtimeMs: Long): Float? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        synchronized(headroomLock) {
+            val elapsedSinceLast = elapsedRealtimeMs - lastHeadroomReadElapsedMs
+            if (lastHeadroomReadElapsedMs != Long.MIN_VALUE &&
+                elapsedSinceLast in 0L until THERMAL_HEADROOM_MIN_INTERVAL_MS
+            ) {
+                return cachedThermalHeadroom
+            }
+            lastHeadroomReadElapsedMs = elapsedRealtimeMs
+            val fresh = runCatching {
+                powerManager.getThermalHeadroom(THERMAL_HEADROOM_FORECAST_SEC)
+            }.getOrNull()
+            if (fresh != null && fresh.isFinite() && fresh >= 0f) {
+                cachedThermalHeadroom = fresh
+            }
+            return cachedThermalHeadroom
+        }
+    }
+
+    private fun resolveBatteryPropertyId(fieldName: String, fallback: Int): Int {
+        return runCatching {
+            BatteryManager::class.java.getField(fieldName).getInt(null)
+        }.getOrDefault(fallback)
+    }
+
     companion object {
+        private const val PERMISSION_BATTERY_STATS = "android.permission.BATTERY_STATS"
+        private const val PROP_ID_MANUFACTURING_DATE = 7
+        private const val PROP_ID_FIRST_USAGE_DATE = 8
+        private const val PROP_ID_STATE_OF_HEALTH = 10
+        private const val MIN_VALID_EPOCH_SEC = 1_262_304_000L // 2010-01-01 UTC
+        private const val MAX_VALID_EPOCH_SEC = 4_102_444_800L // 2100-01-01 UTC
+        private const val THERMAL_HEADROOM_FORECAST_SEC = 10
+        private const val THERMAL_HEADROOM_MIN_INTERVAL_MS = 12_000L
+
+        internal fun normalizeEpochSecondsToMs(epochSeconds: Long): Long? {
+            if (epochSeconds in MIN_VALID_EPOCH_SEC..MAX_VALID_EPOCH_SEC) {
+                return epochSeconds * 1000L
+            }
+            return null
+        }
+
+        internal fun mapThermalStatus(status: Int): ThermalState {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                when (status) {
+                    PowerManager.THERMAL_STATUS_NONE -> ThermalState.NONE
+                    PowerManager.THERMAL_STATUS_LIGHT -> ThermalState.LIGHT
+                    PowerManager.THERMAL_STATUS_MODERATE -> ThermalState.MODERATE
+                    PowerManager.THERMAL_STATUS_SEVERE -> ThermalState.SEVERE
+                    PowerManager.THERMAL_STATUS_CRITICAL -> ThermalState.CRITICAL
+                    PowerManager.THERMAL_STATUS_EMERGENCY -> ThermalState.EMERGENCY
+                    PowerManager.THERMAL_STATUS_SHUTDOWN -> ThermalState.SHUTDOWN
+                    else -> ThermalState.UNKNOWN
+                }
+            } else {
+                ThermalState.UNKNOWN
+            }
+        }
+
         internal fun mapChargeStatus(status: Int): BatteryChargeStatus = when (status) {
             BatteryManager.BATTERY_STATUS_CHARGING -> BatteryChargeStatus.CHARGING
             BatteryManager.BATTERY_STATUS_DISCHARGING -> BatteryChargeStatus.DISCHARGING

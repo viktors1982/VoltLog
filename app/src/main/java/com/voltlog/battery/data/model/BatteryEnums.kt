@@ -58,3 +58,27 @@ enum class AnalyticsRange(val hours: Long) {
 
     val durationMs: Long get() = hours * 3_600_000L
 }
+
+enum class ThermalState(val severity: Int) {
+    NONE(0),
+    LIGHT(1),
+    MODERATE(2),
+    SEVERE(3),
+    CRITICAL(4),
+    EMERGENCY(5),
+    SHUTDOWN(6),
+    UNKNOWN(-1);
+
+    val isThrottling: Boolean
+        get() = severity >= SEVERE.severity
+
+    val isElevated: Boolean
+        get() = severity >= MODERATE.severity
+}
+
+enum class StatusIconMode {
+    BATTERY,
+    CURRENT_MA,
+    POWER_W,
+    TEMPERATURE_C
+}

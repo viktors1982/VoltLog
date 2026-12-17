@@ -7,14 +7,19 @@ import androidx.room.withTransaction
 import com.voltlog.battery.data.local.BatteryDao
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.local.BatterySessionEntity
+import com.voltlog.battery.data.local.ChargerBenchmarkDao
+import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.local.SampleRangeStats
 import com.voltlog.battery.data.local.VoltLogDatabase
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.prefs.SettingsRepository
+import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryDataExporter
 import com.voltlog.battery.domain.ExportDeviceInfo
+import com.voltlog.battery.domain.OvernightStandbyEvaluator
 import com.voltlog.battery.domain.SessionClassifier
 import com.voltlog.battery.monitor.BatteryHardwareReader
+import com.voltlog.battery.monitor.PrivilegedBatteryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +42,7 @@ class BatteryRepository(
     private val context: Context,
     private val database: VoltLogDatabase,
     private val batteryDao: BatteryDao,
+    private val chargerBenchmarkDao: ChargerBenchmarkDao,
     private val settingsRepository: SettingsRepository,
     private val hardwareReader: BatteryHardwareReader
 ) {
@@ -151,6 +157,12 @@ class BatteryRepository(
     fun observeSessions(limit: Int = 200): Flow<List<BatterySessionEntity>> =
         batteryDao.observeSessions(limit)
 
+    fun observeChargingSessions(limit: Int = 500): Flow<List<BatterySessionEntity>> =
+        batteryDao.observeChargingSessions(limit)
+
+    fun observeRecentCompletedIdleSessions(limit: Int = 20): Flow<List<BatterySessionEntity>> =
+        batteryDao.observeRecentCompletedIdleSessions(limit)
+
     fun observeSessionsSince(sinceMs: Long): Flow<List<BatterySessionEntity>> =
         batteryDao.observeSessionsSince(sinceMs)
 
@@ -214,6 +226,39 @@ class BatteryRepository(
     fun observeSampleCount(): Flow<Int> = batteryDao.observeSampleCount()
 
     fun observeSessionCount(): Flow<Int> = batteryDao.observeSessionCount()
+
+    fun observeChargerBenchmarks(limit: Int = 100): Flow<List<ChargerBenchmarkEntity>> =
+        chargerBenchmarkDao.observeAll(limit)
+
+    suspend fun saveChargerBenchmark(benchmark: ChargerBenchmarkEntity): Long =
+        withContext(Dispatchers.IO) {
+            chargerBenchmarkDao.insert(benchmark)
+        }
+
+    suspend fun deleteChargerBenchmark(id: Long) = withContext(Dispatchers.IO) {
+        chargerBenchmarkDao.deleteById(id)
+    }
+
+    suspend fun getLatestOvernightDeepSleepPercent(): Double? = withContext(Dispatchers.IO) {
+        val settings = settingsRepository.getCurrentSettings()
+        val recentIdle = batteryDao.getRecentCompletedIdleSessions(limit = 15)
+        OvernightStandbyEvaluator.findLatestScorecard(recentIdle, settings.designCapacityMah)
+            ?.deepSleepPercent
+            ?: recentIdle.firstOrNull()?.let { session ->
+                BatteryAnalyticsEngine.computeSessionMetrics(session, settings.designCapacityMah)
+                    .deepSleepPercent
+            }
+    }
+
+    suspend fun getRecentActiveDischargeSamplesSince(
+        sinceMs: Long,
+        limit: Int = 10_000
+    ): List<BatterySampleEntity> = withContext(Dispatchers.IO) {
+        batteryDao.getRecentActiveDischargeSamplesSince(sinceMs, limit)
+    }
+
+    fun readPrivilegedBatteryInfo(): PrivilegedBatteryInfo =
+        hardwareReader.readPrivilegedBatteryInfo()
 
     suspend fun exportSamplesCsvToCache(): File? = withContext(Dispatchers.IO) {
         if (batteryDao.getSamplesPage(afterId = 0L, limit = 1).isEmpty()) {

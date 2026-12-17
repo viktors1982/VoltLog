@@ -8,10 +8,15 @@ import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.DetectedPolarity
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.HealthConfidence
+import com.voltlog.battery.domain.OvernightGrade
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.ui.theme.FullTeal
 import com.voltlog.battery.ui.theme.IdleIndigo
+import com.voltlog.battery.ui.theme.TempAmber
+import com.voltlog.battery.ui.theme.TempHotRed
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -24,6 +29,7 @@ object FormatUtils {
     private val shortTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
     private val detailTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val isoDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
     fun formatSignedMa(ma: Double?, showPlus: Boolean = true): String {
         if (ma == null || !ma.isFinite()) return "—"
@@ -59,7 +65,8 @@ object FormatUtils {
 
     fun formatTempC(tempC: Double?): String {
         if (tempC == null || !tempC.isFinite()) return "—"
-        return String.format(Locale.getDefault(), "%.1f °C", tempC)
+        val clean = if (abs(tempC) < 0.05) 0.0 else tempC
+        return String.format(Locale.getDefault(), "%.1f °C", clean)
     }
 
     fun formatRatePctPerHour(rate: Double?): String {
@@ -71,7 +78,8 @@ object FormatUtils {
 
     fun formatPercent(pct: Double?): String {
         if (pct == null || !pct.isFinite()) return "—"
-        return String.format(Locale.getDefault(), "%.0f%%", pct)
+        val clean = if (abs(pct) < 0.5) 0.0 else pct
+        return String.format(Locale.getDefault(), "%.0f%%", clean)
     }
 
     fun formatMah(mah: Double?, signed: Boolean = false): String {
@@ -126,6 +134,34 @@ object FormatUtils {
             .format(detailTimeFormatter)
     }
 
+    fun formatDateOnly(epochMs: Long): String {
+        return Instant.ofEpochMilli(epochMs)
+            .atZone(ZoneId.systemDefault())
+            .format(isoDateFormatter)
+    }
+
+    fun formatSignedTempDelta(deltaC: Double): String {
+        if (!deltaC.isFinite()) return "—"
+        val clean = if (abs(deltaC) < 0.05) 0.0 else deltaC
+        val sign = if (clean > 0.0) "+" else ""
+        return String.format(Locale.getDefault(), "%s%.1f °C", sign, clean)
+    }
+
+    fun thermalColor(state: ThermalState): Color = when (state) {
+        ThermalState.NONE, ThermalState.LIGHT, ThermalState.UNKNOWN -> ChargingGreen
+        ThermalState.MODERATE -> TempAmber
+        ThermalState.SEVERE -> DischargingCoral
+        ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> TempHotRed
+    }
+
+    fun overnightGradeColor(grade: OvernightGrade): Color = when (grade) {
+        OvernightGrade.A_PLUS -> ChargingGreen
+        OvernightGrade.A -> FullTeal
+        OvernightGrade.B -> IdleIndigo
+        OvernightGrade.C -> TempAmber
+        OvernightGrade.D -> TempHotRed
+    }
+
     fun modeColor(mode: SessionMode): Color = when (mode) {
         SessionMode.CHARGING -> ChargingGreen
         SessionMode.DISCHARGING_ACTIVE -> DischargingCoral
@@ -167,4 +203,20 @@ fun detectedPolarityLabel(polarity: DetectedPolarity): String = when (polarity) 
     DetectedPolarity.STANDARD -> stringResource(R.string.sign_standard)
     DetectedPolarity.INVERTED -> stringResource(R.string.sign_inverted)
     DetectedPolarity.UNKNOWN -> stringResource(R.string.health_unknown)
+}
+
+@Composable
+fun thermalStateLabel(state: ThermalState): String = when (state) {
+    ThermalState.NONE, ThermalState.LIGHT, ThermalState.UNKNOWN -> stringResource(R.string.thermal_nominal)
+    ThermalState.MODERATE -> stringResource(R.string.thermal_warm)
+    ThermalState.SEVERE -> stringResource(R.string.thermal_throttling)
+    ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> stringResource(R.string.thermal_critical)
+}
+
+@Composable
+fun healthConfidenceLabel(confidence: HealthConfidence): String = when (confidence) {
+    HealthConfidence.INSUFFICIENT -> stringResource(R.string.health_confidence_insufficient)
+    HealthConfidence.LOW -> stringResource(R.string.health_confidence_low)
+    HealthConfidence.MEDIUM -> stringResource(R.string.health_confidence_medium)
+    HealthConfidence.HIGH -> stringResource(R.string.health_confidence_high)
 }

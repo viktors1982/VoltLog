@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Info
@@ -75,7 +76,10 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.monitor.BatteryMonitorService
+import com.voltlog.battery.ui.benchmark.ChargerBenchmarkSheet
+import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.LiveCurrentWaveformChart
@@ -84,6 +88,8 @@ import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.healthStateLabel
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
+import com.voltlog.battery.ui.components.thermalStateLabel
+import kotlin.math.roundToInt
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.ui.theme.FullTeal
@@ -95,6 +101,7 @@ import com.voltlog.battery.ui.theme.TempHotRed
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
+    benchmarkViewModel: ChargerBenchmarkViewModel,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -102,6 +109,7 @@ fun DashboardScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var isIgnoringBatteryOpt by remember { mutableStateOf(checkIgnoringBatteryOpt(context)) }
+    var showBenchmarkSheet by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -152,6 +160,12 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { showBenchmarkSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = stringResource(R.string.benchmark_title)
+                        )
+                    }
                     IconButton(onClick = { viewModel.refreshNow() }) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -205,6 +219,12 @@ fun DashboardScreen(
             }
 
             item {
+                ChargerBenchmarkLaunchCard(
+                    onOpenBenchmark = { showBenchmarkSheet = true }
+                )
+            }
+
+            item {
                 ChartCardContainer(
                     title = stringResource(R.string.chart_live_current_title),
                     subtitle = stringResource(R.string.chart_live_hint)
@@ -233,6 +253,60 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+
+    if (showBenchmarkSheet) {
+        ChargerBenchmarkSheet(
+            viewModel = benchmarkViewModel,
+            onDismiss = { showBenchmarkSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun ChargerBenchmarkLaunchCard(
+    onOpenBenchmark: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.benchmark_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.benchmark_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            FilledTonalButton(onClick = onOpenBenchmark) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = stringResource(R.string.benchmark_open_button))
             }
         }
     }
@@ -472,6 +546,22 @@ private fun HeroBatteryCard(
                     text = footerItems.joinToString("  •  "),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
+                val thermalColor = FormatUtils.thermalColor(reading.thermalState)
+                val thermalLabel = thermalStateLabel(reading.thermalState)
+                val validHeadroom = reading.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
+                val headroomSuffix = if (validHeadroom != null) {
+                    val remainingPct = ((1.0f - validHeadroom).coerceIn(0f, 1f) * 100f).roundToInt()
+                    " • ${stringResource(R.string.thermal_headroom_format, remainingPct)}"
+                } else {
+                    ""
+                }
+                StatusPillBadge(
+                    text = "$thermalLabel$headroomSuffix",
+                    color = thermalColor
                 )
             }
         }

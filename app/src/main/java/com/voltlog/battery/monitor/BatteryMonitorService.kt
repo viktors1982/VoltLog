@@ -13,6 +13,7 @@ import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -25,13 +26,20 @@ import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.data.prefs.VoltLogSettings
+import com.voltlog.battery.domain.BatteryAlertEngine
+import com.voltlog.battery.domain.BatteryAlertEvent
+import com.voltlog.battery.domain.BatteryAlertType
 import com.voltlog.battery.util.AppLocaleManager
+import com.voltlog.battery.widget.VoltLogGlanceWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,7 +47,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Foreground monitoring service using FOREGROUND_SERVICE_TYPE_SPECIAL_USE (Android 14/15/16).
+ * Foreground monitoring service using FOREGROUND_SERVICE_TYPE_SPECIAL_USE (Android 14/15/16/17).
  *
  * Power-friendly adaptive design:
  *  - Screen ON or Charging: actively logs samples at the user's configured interval.
@@ -65,6 +73,13 @@ class BatteryMonitorService : LifecycleService() {
         ) : MonitorEvent
         data object PollTick : MonitorEvent
     }
+
+    private val alertEngine = BatteryAlertEngine()
+
+    @Volatile
+    private var cachedSettings: VoltLogSettings = VoltLogSettings()
+    private var settingsObserverJob: Job? = null
+    private var lastWidgetUpdateElapsedMs: Long = Long.MIN_VALUE
 
     private var pollingJob: Job? = null
     private var startupJob: Job? = null
@@ -146,12 +161,13 @@ class BatteryMonitorService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        createNotificationChannels()
+        startObservingSettings()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        createNotificationChannel()
+        createNotificationChannels()
         if (!isStopping && container.batteryRepository.isServiceRunning.value) {
             container.batteryRepository.liveReading.value?.let { updateNotification(it) }
         }
@@ -169,6 +185,7 @@ class BatteryMonitorService : LifecycleService() {
             unregisterSystemReceiverIfNeeded()
             lastKnownScreenOn = null
             pollTickPending.set(false)
+            alertEngine.reset()
 
             val activeStartupJob = startupJob
             startupJob = null
@@ -229,6 +246,7 @@ class BatteryMonitorService : LifecycleService() {
         }
 
         container.batteryRepository.setServiceRunning(true)
+        VoltLogTileService.requestRefresh(this)
 
         val priorStartupJob = startupJob
         startupJob = null
@@ -242,17 +260,23 @@ class BatteryMonitorService : LifecycleService() {
             if (lifecycleGeneration != gen || isStopping) return@launch
 
             if (isSystemStickyRestart) {
-                val enabled = runCatchingNonCancellation {
-                    container.settingsRepository.getCurrentSettings().monitoringEnabled
-                }.getOrDefault(false)
-                if (!enabled) {
+                val settings = runCatchingNonCancellation {
+                    container.settingsRepository.getCurrentSettings()
+                }.getOrNull()
+                if (settings != null) {
+                    cachedSettings = settings
+                }
+                if (settings?.monitoringEnabled != true) {
                     if (lifecycleGeneration == gen) {
                         stopMonitoringAndSelf(startId)
                     }
                     return@launch
                 }
             } else {
-                runCatchingNonCancellation { container.settingsRepository.setMonitoringEnabled(true) }
+                runCatchingNonCancellation {
+                    cachedSettings = container.settingsRepository.getCurrentSettings()
+                    container.settingsRepository.setMonitoringEnabled(true)
+                }
             }
 
             if (lifecycleGeneration != gen || isStopping) return@launch
@@ -269,6 +293,9 @@ class BatteryMonitorService : LifecycleService() {
         lifecycleGeneration++
         pollTickPending.set(false)
         lastKnownScreenOn = null
+        alertEngine.reset()
+        settingsObserverJob?.cancel()
+        settingsObserverJob = null
         pollingJob = null
         startupJob = null
         eventConsumerJob = null
@@ -279,7 +306,31 @@ class BatteryMonitorService : LifecycleService() {
         snapshotJobs(inFlightLifecycleJobs).forEach { it.cancel() }
         unregisterSystemReceiverIfNeeded()
         container.batteryRepository.setServiceRunning(false)
+        VoltLogTileService.requestRefresh(this)
         super.onDestroy()
+    }
+
+    private fun startObservingSettings() {
+        settingsObserverJob?.cancel()
+        settingsObserverJob = lifecycleScope.launch {
+            container.settingsRepository.settingsFlow.collect { latest ->
+                val previous = cachedSettings
+                val iconChanged = latest.statusIconMode != previous.statusIconMode
+                val thresholdsChanged = latest.toAlertThresholds() != previous.toAlertThresholds()
+                cachedSettings = latest
+                if (!isStopping && container.batteryRepository.isServiceRunning.value) {
+                    val live = container.batteryRepository.liveReading.value
+                    if (live != null) {
+                        if (iconChanged) {
+                            updateNotification(live)
+                        }
+                        if (thresholdsChanged) {
+                            evaluateAndDispatchAlerts(live)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun trackJob(registry: MutableSet<Job>, job: Job): Job {
@@ -296,6 +347,37 @@ class BatteryMonitorService : LifecycleService() {
         lastLoggedLevelPercent = reading.levelPercent
         lastLoggedChargeStatus = reading.chargeStatus
         lastLoggedPlugType = reading.plugType
+    }
+
+    private fun evaluateAndDispatchAlerts(reading: LiveBatteryReading) {
+        val alerts = alertEngine.evaluate(
+            reading = reading,
+            thresholds = cachedSettings.toAlertThresholds()
+        )
+        alerts.forEach { postAlertNotification(it) }
+    }
+
+    private suspend fun refreshExternalSurfaces(
+        reading: LiveBatteryReading,
+        forceWidgetUpdate: Boolean
+    ) {
+        if (isStopping) return
+        // Preserve 0-WakeLock overnight Deep Sleep: avoid waking Launcher/SystemUI for widget or
+        // Quick Settings tile refreshes while the screen is OFF and unplugged. Surfaces refresh
+        // immediately on ACTION_SCREEN_ON or ACTION_POWER_CONNECTED.
+        if (reading.mode == SessionMode.IDLE_SCREEN_OFF) return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val shouldUpdateWidget = forceWidgetUpdate ||
+            lastWidgetUpdateElapsedMs == Long.MIN_VALUE ||
+            (nowElapsed - lastWidgetUpdateElapsedMs) >= WIDGET_UPDATE_THROTTLE_MS
+        if (shouldUpdateWidget) {
+            lastWidgetUpdateElapsedMs = nowElapsed
+            runCatchingNonCancellation { VoltLogGlanceWidget.updateIfPlaced(this) }
+        }
+        if (forceWidgetUpdate) {
+            VoltLogTileService.requestRefresh(this)
+        }
     }
 
     private fun startEventConsumer() {
@@ -320,6 +402,8 @@ class BatteryMonitorService : LifecycleService() {
                         if (reading != null) {
                             updateLastLoggedState(reading)
                             updateNotification(reading)
+                            evaluateAndDispatchAlerts(reading)
+                            refreshExternalSurfaces(reading = reading, forceWidgetUpdate = true)
                             reconcilePolling(
                                 isScreenOn = lastKnownScreenOn ?: reading.isScreenOn,
                                 isPlugged = reading.plugType != PlugType.NONE
@@ -345,6 +429,8 @@ class BatteryMonitorService : LifecycleService() {
                         if (reading != null) {
                             updateLastLoggedState(reading)
                             updateNotification(reading)
+                            evaluateAndDispatchAlerts(reading)
+                            refreshExternalSurfaces(reading = reading, forceWidgetUpdate = true)
                             reconcilePolling(
                                 isScreenOn = effectiveScreenOverride ?: reading.isScreenOn,
                                 isPlugged = reading.plugType != PlugType.NONE
@@ -370,6 +456,8 @@ class BatteryMonitorService : LifecycleService() {
                         if (isStopping) break
                         updateLastLoggedState(reading)
                         updateNotification(reading)
+                        evaluateAndDispatchAlerts(reading)
+                        refreshExternalSurfaces(reading = reading, forceWidgetUpdate = false)
                         val isScreenOn = lastKnownScreenOn ?: powerManager.isInteractive
                         reconcilePolling(
                             isScreenOn = isScreenOn,
@@ -410,9 +498,7 @@ class BatteryMonitorService : LifecycleService() {
 
         pollingJob = trackJob(inFlightWorkerJobs, lifecycleScope.launch {
             while (isActive && !isStopping) {
-                val intervalMs = runCatchingNonCancellation {
-                    container.settingsRepository.getCurrentSettings().samplingIntervalSeconds * 1000L
-                }.getOrDefault(5_000L)
+                val intervalMs = cachedSettings.samplingIntervalSeconds.coerceIn(2, 60) * 1000L
                 delay(intervalMs)
 
                 if (isStopping) break
@@ -453,7 +539,7 @@ class BatteryMonitorService : LifecycleService() {
         lastKnownScreenOn = null
     }
 
-    private fun stopMonitoringAndSelf(startId: Int? = null) {
+    private suspend fun stopMonitoringAndSelf(startId: Int? = null) {
         pollingJob?.cancel()
         pollingJob = null
         pollTickPending.set(false)
@@ -463,6 +549,10 @@ class BatteryMonitorService : LifecycleService() {
         eventChannel = null
         unregisterSystemReceiverIfNeeded()
         container.batteryRepository.setServiceRunning(false)
+        VoltLogTileService.requestRefresh(this)
+        withTimeoutOrNull(2_000L) {
+            runCatchingNonCancellation { VoltLogGlanceWidget.updateIfPlaced(this@BatteryMonitorService) }
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (startId != null) {
             stopSelf(startId)
@@ -481,8 +571,8 @@ class BatteryMonitorService : LifecycleService() {
         }
     }
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
+    private fun createNotificationChannels() {
+        val monitorChannel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_LOW
@@ -492,7 +582,75 @@ class BatteryMonitorService : LifecycleService() {
             enableLights(false)
             enableVibration(false)
         }
-        notificationManager.createNotificationChannel(channel)
+        notificationManager.createNotificationChannel(monitorChannel)
+
+        val alertsChannel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            getString(R.string.alert_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = getString(R.string.alert_channel_desc)
+            setShowBadge(true)
+            enableVibration(true)
+        }
+        notificationManager.createNotificationChannel(alertsChannel)
+    }
+
+    private fun postAlertNotification(event: BatteryAlertEvent) {
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            100 + event.type.ordinal,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val reading = event.reading
+        val tempStr = String.format(Locale.getDefault(), "%.1f °C", reading.temperatureC)
+
+        val (title, body) = when (event.type) {
+            BatteryAlertType.CHARGE_TARGET_REACHED -> {
+                val target = event.thresholdValue ?: reading.levelPercent
+                getString(R.string.alert_charge_target_title, reading.levelPercent) to
+                    getString(R.string.alert_charge_target_body, target)
+            }
+
+            BatteryAlertType.LOW_BATTERY -> {
+                getString(R.string.alert_low_battery_title, reading.levelPercent) to
+                    getString(R.string.alert_low_battery_body, event.thresholdValue ?: reading.levelPercent)
+            }
+
+            BatteryAlertType.HIGH_TEMPERATURE -> {
+                getString(R.string.alert_high_temp_title, tempStr) to
+                    getString(R.string.alert_high_temp_body, event.thresholdValue ?: 40)
+            }
+
+            BatteryAlertType.COLD_CHARGING -> {
+                getString(R.string.alert_cold_charge_title, tempStr) to
+                    getString(R.string.alert_cold_charge_body)
+            }
+
+            BatteryAlertType.THERMAL_THROTTLING -> {
+                getString(R.string.alert_thermal_throttle_title) to
+                    getString(R.string.alert_thermal_throttle_body, tempStr)
+            }
+        }
+
+        val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_battery_monitor)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openAppIntent)
+            .build()
+
+        runCatching {
+            notificationManager.notify(ALERT_NOTIFICATION_BASE_ID + event.type.ordinal, notif)
+        }
     }
 
     private fun updateNotification(reading: LiveBatteryReading) {
@@ -556,8 +714,7 @@ class BatteryMonitorService : LifecycleService() {
             }
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_battery_monitor)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(content)
             .setOngoing(true)
@@ -567,12 +724,32 @@ class BatteryMonitorService : LifecycleService() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent)
             .addAction(0, getString(R.string.notif_action_stop), stopIntent)
-            .build()
+
+        val iconMode = cachedSettings.statusIconMode
+        val dynamicIcon = if (reading != null &&
+            reading.mode != SessionMode.IDLE_SCREEN_OFF &&
+            iconMode != StatusIconMode.BATTERY
+        ) {
+            runCatching { DynamicStatusIconRenderer.render(reading, iconMode) }.getOrNull()
+        } else {
+            null
+        }
+
+        if (dynamicIcon != null) {
+            builder.setSmallIcon(dynamicIcon)
+        } else {
+            builder.setSmallIcon(R.drawable.ic_stat_battery_monitor)
+        }
+
+        return builder.build()
     }
 
     companion object {
         const val CHANNEL_ID = "voltlog_monitor_channel"
+        const val ALERT_CHANNEL_ID = "voltlog_alerts_channel"
         const val NOTIFICATION_ID = 1001
+        private const val ALERT_NOTIFICATION_BASE_ID = 2001
+        private const val WIDGET_UPDATE_THROTTLE_MS = 30_000L
         const val ACTION_START = "com.voltlog.battery.action.START"
         const val ACTION_STOP = "com.voltlog.battery.action.STOP"
 
