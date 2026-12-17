@@ -1,0 +1,306 @@
+package com.voltlog.battery.ui.sessions
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.voltlog.battery.R
+import com.voltlog.battery.data.local.BatterySampleEntity
+import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.ui.components.ChartCardContainer
+import com.voltlog.battery.ui.components.CurrentOrPowerHistoryChart
+import com.voltlog.battery.ui.components.FormatUtils
+import com.voltlog.battery.ui.components.KeyValueRow
+import com.voltlog.battery.ui.components.SectionHeader
+import com.voltlog.battery.ui.components.StatusPillBadge
+import com.voltlog.battery.ui.components.TemperatureHistoryChart
+import com.voltlog.battery.ui.components.plugTypeLabel
+import com.voltlog.battery.ui.components.sessionModeLabel
+import com.voltlog.battery.ui.theme.ChargingGreen
+import com.voltlog.battery.ui.theme.TempAmber
+import com.voltlog.battery.ui.theme.TempHotRed
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SessionDetailScreen(
+    sessionId: Long,
+    viewModel: SessionsViewModel,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val detailFlow = remember(sessionId) { viewModel.observeSessionDetail(sessionId) }
+    val state by detailFlow.collectAsStateWithLifecycle(initialValue = SessionDetailUiState())
+    var showWatts by remember { mutableStateOf(false) }
+
+    val topAndHorizontalInsets = WindowInsets.safeDrawing.only(
+        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+    )
+
+    Scaffold(
+        modifier = modifier,
+        contentWindowInsets = topAndHorizontalInsets,
+        topBar = {
+            TopAppBar(
+                windowInsets = topAndHorizontalInsets,
+                title = {
+                    Text(
+                        text = stringResource(R.string.session_detail_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        val session = state.session
+        val metrics = state.metrics
+
+        if (session == null || metrics == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = "…",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            return@Scaffold
+        }
+
+        val accent = FormatUtils.modeColor(session.mode)
+        val deltaPrefix = if (metrics.levelDelta > 0) "+" else ""
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        val badgeLabel = if (session.plugType != PlugType.NONE) {
+                            "${sessionModeLabel(session.mode)} • ${plugTypeLabel(session.plugType)}"
+                        } else {
+                            sessionModeLabel(session.mode)
+                        }
+                        StatusPillBadge(text = badgeLabel, color = accent)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "${FormatUtils.formatDateTime(session.startTimeMs)} – ${FormatUtils.formatDateTime(session.endTimeMs)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        KeyValueRow(
+                            label = stringResource(R.string.label_duration),
+                            value = FormatUtils.formatDurationMs(metrics.durationMs)
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_level_change),
+                            value = "${session.startLevel}% → ${session.endLevel}% ($deltaPrefix${metrics.levelDelta}%)",
+                            valueColor = accent
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_avg_rate),
+                            value = FormatUtils.formatRatePctPerHour(metrics.ratePercentPerHour)
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_charge_delta),
+                            value = FormatUtils.formatMah(metrics.chargeDeltaMah, signed = true)
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_avg_current),
+                            value = FormatUtils.formatSignedMa(metrics.effectiveAvgCurrentMa)
+                        )
+                        if (session.mode != SessionMode.IDLE_SCREEN_OFF) {
+                            KeyValueRow(
+                                label = stringResource(R.string.label_peak_current),
+                                value = FormatUtils.formatAbsMa(
+                                    session.peakAbsCurrentMa.takeIf { session.currentSampleCount > 0 }
+                                )
+                            )
+                        }
+                        KeyValueRow(
+                            label = stringResource(R.string.label_avg_power),
+                            value = FormatUtils.formatSignedWatts(metrics.effectiveAvgPowerW)
+                        )
+                        if (session.mode != SessionMode.IDLE_SCREEN_OFF) {
+                            KeyValueRow(
+                                label = stringResource(R.string.label_peak_power),
+                                value = FormatUtils.formatAbsWatts(
+                                    session.peakAbsPowerW.takeIf { session.powerSampleCount > 0 }
+                                )
+                            )
+                        }
+                        if (session.mode == SessionMode.IDLE_SCREEN_OFF && metrics.deepSleepPercent != null) {
+                            val dsColor = when {
+                                metrics.deepSleepPercent >= 85.0 -> ChargingGreen
+                                metrics.deepSleepPercent >= 60.0 -> TempAmber
+                                else -> TempHotRed
+                            }
+                            KeyValueRow(
+                                label = stringResource(R.string.label_deep_sleep),
+                                value = "${FormatUtils.formatPercent(metrics.deepSleepPercent)} (${FormatUtils.formatDurationMs(metrics.deepSleepDurationMs ?: 0L)})",
+                                valueColor = dsColor
+                            )
+                        }
+                        KeyValueRow(
+                            label = stringResource(R.string.label_voltage_range),
+                            value = "${FormatUtils.formatVoltageV(session.minVoltageMv)} – ${FormatUtils.formatVoltageV(session.maxVoltageMv)}"
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_max_temp),
+                            value = "${FormatUtils.formatTempC(session.maxTempC)} (${stringResource(R.string.label_avg_short)} ${FormatUtils.formatTempC(session.avgTempC)})"
+                        )
+                        KeyValueRow(
+                            label = stringResource(R.string.label_samples),
+                            value = session.sampleCount.toString()
+                        )
+                    }
+                }
+            }
+
+            if (state.chartSamples.size >= 2) {
+                item {
+                    ChartCardContainer(
+                        title = stringResource(R.string.chart_current_power_title),
+                        headerAction = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = !showWatts,
+                                    onClick = { showWatts = false },
+                                    label = { Text("mA") }
+                                )
+                                FilterChip(
+                                    selected = showWatts,
+                                    onClick = { showWatts = true },
+                                    label = { Text("W") }
+                                )
+                            }
+                        }
+                    ) {
+                        CurrentOrPowerHistoryChart(
+                            samples = state.chartSamples,
+                            showWatts = showWatts
+                        )
+                    }
+                }
+
+                item {
+                    ChartCardContainer(
+                        title = stringResource(R.string.chart_temp_title)
+                    ) {
+                        TemperatureHistoryChart(samples = state.chartSamples)
+                    }
+                }
+            }
+
+            if (state.recentSamples.isNotEmpty()) {
+                item {
+                    SectionHeader(title = stringResource(R.string.label_recent_samples))
+                }
+                items(
+                    items = state.recentSamples,
+                    key = { it.id }
+                ) { sample ->
+                    SampleRow(sample = sample)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SampleRow(sample: BatterySampleEntity) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            Text(
+                text = FormatUtils.formatDetailTime(sample.timestampMs),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${sample.levelPercent}% • ${FormatUtils.formatVoltageV(sample.voltageMv)} • ${FormatUtils.formatTempC(sample.temperatureC)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+            Text(
+                text = FormatUtils.formatSignedMa(sample.currentNowMa),
+                style = MaterialTheme.typography.labelLarge,
+                color = FormatUtils.modeColor(sample.mode)
+            )
+            Text(
+                text = FormatUtils.formatSignedWatts(sample.powerW),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

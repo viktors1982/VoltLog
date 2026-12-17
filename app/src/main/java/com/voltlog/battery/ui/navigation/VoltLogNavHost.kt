@@ -1,0 +1,151 @@
+package com.voltlog.battery.ui.navigation
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.voltlog.battery.R
+import com.voltlog.battery.VoltLogContainer
+import com.voltlog.battery.ui.analytics.AnalyticsScreen
+import com.voltlog.battery.ui.analytics.AnalyticsViewModel
+import com.voltlog.battery.ui.dashboard.DashboardScreen
+import com.voltlog.battery.ui.dashboard.DashboardViewModel
+import com.voltlog.battery.ui.sessions.SessionDetailScreen
+import com.voltlog.battery.ui.sessions.SessionsScreen
+import com.voltlog.battery.ui.sessions.SessionsViewModel
+import com.voltlog.battery.ui.settings.SettingsScreen
+import com.voltlog.battery.ui.settings.SettingsViewModel
+
+private enum class TopLevelDestination(
+    val route: String,
+    @StringRes val labelRes: Int,
+    val icon: ImageVector
+) {
+    LIVE("live", R.string.nav_live, Icons.Rounded.Bolt),
+    ANALYTICS("analytics", R.string.nav_analytics, Icons.Rounded.Analytics),
+    SESSIONS("sessions", R.string.nav_sessions, Icons.Rounded.History),
+    SETTINGS("settings", R.string.nav_settings, Icons.Rounded.Settings)
+}
+
+private const val SESSION_DETAIL_ROUTE = "session/{sessionId}"
+private const val SESSION_ID_ARG = "sessionId"
+
+@Composable
+fun VoltLogNavHost(container: VoltLogContainer) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    val topRoutes = TopLevelDestination.entries.map { it.route }.toSet()
+    val showBottomBar = currentDestination == null || currentDestination.route in topRoutes
+
+    val dashboardViewModel: DashboardViewModel = viewModel(
+        factory = DashboardViewModel.factory(container)
+    )
+    val analyticsViewModel: AnalyticsViewModel = viewModel(
+        factory = AnalyticsViewModel.factory(container)
+    )
+    val sessionsViewModel: SessionsViewModel = viewModel(
+        factory = SessionsViewModel.factory(container)
+    )
+    val settingsViewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.factory(container)
+    )
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    TopLevelDestination.entries.forEach { dest ->
+                        val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(dest.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = dest.icon,
+                                    contentDescription = stringResource(dest.labelRes)
+                                )
+                            },
+                            label = {
+                                Text(text = stringResource(dest.labelRes))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    ) { outerPadding ->
+        val bottomPadding = outerPadding.calculateBottomPadding()
+        NavHost(
+            navController = navController,
+            startDestination = TopLevelDestination.LIVE.route,
+            modifier = Modifier
+                .padding(bottom = bottomPadding)
+                .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
+        ) {
+            composable(TopLevelDestination.LIVE.route) {
+                DashboardScreen(viewModel = dashboardViewModel)
+            }
+            composable(TopLevelDestination.ANALYTICS.route) {
+                AnalyticsScreen(viewModel = analyticsViewModel)
+            }
+            composable(TopLevelDestination.SESSIONS.route) {
+                SessionsScreen(
+                    viewModel = sessionsViewModel,
+                    onSessionClick = { sessionId ->
+                        navController.navigate("session/$sessionId")
+                    }
+                )
+            }
+            composable(
+                route = SESSION_DETAIL_ROUTE,
+                arguments = listOf(
+                    navArgument(SESSION_ID_ARG) { type = NavType.LongType }
+                )
+            ) { entry ->
+                val sessionId = entry.arguments?.getLong(SESSION_ID_ARG) ?: -1L
+                SessionDetailScreen(
+                    sessionId = sessionId,
+                    viewModel = sessionsViewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+            composable(TopLevelDestination.SETTINGS.route) {
+                SettingsScreen(viewModel = settingsViewModel)
+            }
+        }
+    }
+}
