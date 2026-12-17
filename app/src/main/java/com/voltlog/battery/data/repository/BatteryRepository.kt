@@ -257,6 +257,13 @@ class BatteryRepository(
         batteryDao.getRecentActiveDischargeSamplesSince(sinceMs, limit)
     }
 
+    suspend fun getNetworkDischargeSamplesSince(
+        sinceMs: Long,
+        limit: Int = 12_000
+    ): List<BatterySampleEntity> = withContext(Dispatchers.IO) {
+        batteryDao.getNetworkDischargeSamplesSince(sinceMs, limit)
+    }
+
     fun readPrivilegedBatteryInfo(): PrivilegedBatteryInfo =
         hardwareReader.readPrivilegedBatteryInfo()
 
@@ -286,10 +293,22 @@ class BatteryRepository(
         }
     }
 
+    suspend fun exportBenchmarksCsvToCache(): File? = withContext(Dispatchers.IO) {
+        if (chargerBenchmarkDao.getBenchmarksPage(afterId = 0L, limit = 1).isEmpty()) {
+            return@withContext null
+        }
+        writeStreamingExportFile("voltlog_benchmarks_${exportTimestamp()}.csv") { writer ->
+            BatteryDataExporter.writeBenchmarksCsvPaged(writer) { afterId ->
+                chargerBenchmarkDao.getBenchmarksPage(afterId = afterId, limit = EXPORT_PAGE_SIZE)
+            }
+        }
+    }
+
     suspend fun exportJsonToCache(): File? = withContext(Dispatchers.IO) {
         val hasSessions = batteryDao.getSessionsPage(afterId = 0L, limit = 1).isNotEmpty()
         val hasSamples = batteryDao.getSamplesPage(afterId = 0L, limit = 1).isNotEmpty()
-        if (!hasSessions && !hasSamples) return@withContext null
+        val hasBenchmarks = chargerBenchmarkDao.getBenchmarksPage(afterId = 0L, limit = 1).isNotEmpty()
+        if (!hasSessions && !hasSamples && !hasBenchmarks) return@withContext null
         val settings = settingsRepository.getCurrentSettings()
         val deviceInfo = ExportDeviceInfo(
             manufacturer = Build.MANUFACTURER.orEmpty(),
@@ -307,6 +326,9 @@ class BatteryRepository(
                 },
                 fetchNextSamplePage = { afterId ->
                     batteryDao.getSamplesPage(afterId = afterId, limit = EXPORT_PAGE_SIZE)
+                },
+                fetchNextBenchmarkPage = { afterId ->
+                    chargerBenchmarkDao.getBenchmarksPage(afterId = afterId, limit = EXPORT_PAGE_SIZE)
                 }
             )
         }

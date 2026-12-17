@@ -219,7 +219,8 @@ object SessionClassifier {
             isScreenOn = reading.isScreenOn,
             isPowerSaveMode = reading.isPowerSaveMode,
             cycleCount = reading.cycleCount,
-            rawCurrentNow = reading.rawCurrentNow
+            rawCurrentNow = reading.rawCurrentNow,
+            networkType = reading.networkType
         )
     }
 }

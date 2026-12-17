@@ -1,10 +1,12 @@
 package com.voltlog.battery.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.BatteryHealthState
+import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 
@@ -37,7 +39,9 @@ data class BatterySampleEntity(
     val isScreenOn: Boolean,
     val isPowerSaveMode: Boolean,
     val cycleCount: Int?,
-    val rawCurrentNow: Int?
+    val rawCurrentNow: Int?,
+    @ColumnInfo(defaultValue = "UNKNOWN")
+    val networkType: NetworkTransportType = NetworkTransportType.UNKNOWN
 ) {
     val temperatureC: Double
         get() = temperatureTenthsC / 10.0

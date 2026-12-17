@@ -753,3 +753,194 @@ fun BatteryHealthTrendChart(
         }
     }
 }
+
+data class ChargingCurvePoint(
+    val levelPercent: Int,
+    val avgPowerW: Double,
+    val avgTempC: Double
+)
+
+internal fun buildChargingCurvePoints(samples: List<BatterySampleEntity>): List<ChargingCurvePoint> {
+    return samples
+        .asSequence()
+        .filter { s ->
+            val p = s.powerW
+            p != null && p.isFinite() && p > 0.0 && s.levelPercent in 0..100
+        }
+        .groupBy { it.levelPercent }
+        .entries
+        .sortedBy { it.key }
+        .map { (level, bucket) ->
+            ChargingCurvePoint(
+                levelPercent = level,
+                avgPowerW = bucket.mapNotNull { it.powerW }.average(),
+                avgTempC = bucket.map { it.temperatureC }.average()
+            )
+        }
+}
+
+@Composable
+fun ChargingCurveChart(
+    samples: List<BatterySampleEntity>,
+    modifier: Modifier = Modifier
+) {
+    val curvePoints = remember(samples) { buildChargingCurvePoints(samples) }
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    if (curvePoints.size < 2) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(100.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.chart_insufficient_data),
+                style = MaterialTheme.typography.bodyMedium,
+                color = labelColor
+            )
+        }
+        return
+    }
+
+    val minLevel = curvePoints.first().levelPercent
+    val maxLevel = curvePoints.last().levelPercent
+    val levelSpan = (maxLevel - minLevel).coerceAtLeast(1)
+
+    val peakPowerW = curvePoints.maxOf { it.avgPowerW }
+    val maxPowerY = max(peakPowerW * 1.15, 5.0)
+
+    val minTemp = min(curvePoints.minOf { it.avgTempC }, 22.0) - 2.0
+    val maxTemp = max(curvePoints.maxOf { it.avgTempC }, 42.0) + 2.0
+    val tempRange = (maxTemp - minTemp).coerceAtLeast(10.0)
+
+    val powerPath = remember { Path() }
+    val powerFillPath = remember { Path() }
+    val tempPath = remember { Path() }
+    val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val maxShort = stringResource(R.string.label_max_short)
+            Text(
+                text = "$maxShort ${FormatUtils.formatAbsWatts(peakPowerW)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = ChargingGreen
+            )
+            Text(
+                text = "$maxShort ${FormatUtils.formatTempC(curvePoints.maxOf { it.avgTempC })}",
+                style = MaterialTheme.typography.labelMedium,
+                color = TempAmber
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+
+            fun mapX(level: Int): Float =
+                ((level - minLevel).toFloat() / levelSpan.toFloat()).coerceIn(0f, 1f) * w
+
+            fun mapPowerY(watts: Double): Float {
+                val frac = (watts / maxPowerY).toFloat().coerceIn(0f, 1f)
+                return h - frac * h
+            }
+
+            fun mapTempY(tempC: Double): Float {
+                val frac = ((tempC - minTemp) / tempRange).toFloat().coerceIn(0f, 1f)
+                return h - frac * h
+            }
+
+            // Horizontal reference gridlines
+            listOf(0.25f, 0.5f, 0.75f).forEach { f ->
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, h * f),
+                    end = Offset(w, h * f),
+                    strokeWidth = 1f
+                )
+            }
+
+            // 80% CC -> CV taper milestone vertical marker
+            if (80 in minLevel..maxLevel) {
+                val x80 = mapX(80)
+                drawLine(
+                    color = FullTeal.copy(alpha = 0.7f),
+                    start = Offset(x80, 0f),
+                    end = Offset(x80, h),
+                    strokeWidth = 2f,
+                    pathEffect = dash
+                )
+            }
+
+            powerPath.reset()
+            powerFillPath.reset()
+            tempPath.reset()
+
+            curvePoints.forEachIndexed { idx, pt ->
+                val x = mapX(pt.levelPercent)
+                val py = mapPowerY(pt.avgPowerW)
+                val ty = mapTempY(pt.avgTempC)
+                if (idx == 0) {
+                    powerPath.moveTo(x, py)
+                    powerFillPath.moveTo(x, h)
+                    powerFillPath.lineTo(x, py)
+                    tempPath.moveTo(x, ty)
+                } else {
+                    powerPath.lineTo(x, py)
+                    powerFillPath.lineTo(x, py)
+                    tempPath.lineTo(x, ty)
+                }
+            }
+            val lastX = mapX(curvePoints.last().levelPercent)
+            powerFillPath.lineTo(lastX, h)
+            powerFillPath.close()
+
+            drawPath(
+                path = powerFillPath,
+                color = ChargingGreen.copy(alpha = 0.14f)
+            )
+            drawPath(
+                path = powerPath,
+                color = ChargingGreen,
+                style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = tempPath,
+                color = TempAmber,
+                style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$minLevel%",
+                style = MaterialTheme.typography.labelMedium,
+                color = labelColor
+            )
+            if (80 in (minLevel + 1) until maxLevel) {
+                Text(
+                    text = "80% CC/CV",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = FullTeal
+                )
+            }
+            Text(
+                text = "$maxLevel%",
+                style = MaterialTheme.typography.labelMedium,
+                color = labelColor
+            )
+        }
+    }
+}

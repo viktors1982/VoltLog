@@ -3,6 +3,7 @@ package com.voltlog.battery.data.local
 import androidx.room.TypeConverter
 import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.BatteryHealthState
+import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 
@@ -35,4 +36,11 @@ class BatteryTypeConverters {
     @TypeConverter
     fun toHealthState(value: String): BatteryHealthState =
         runCatching { BatteryHealthState.valueOf(value) }.getOrDefault(BatteryHealthState.UNKNOWN)
+
+    @TypeConverter
+    fun fromNetworkTransportType(value: NetworkTransportType): String = value.name
+
+    @TypeConverter
+    fun toNetworkTransportType(value: String): NetworkTransportType =
+        runCatching { NetworkTransportType.valueOf(value) }.getOrDefault(NetworkTransportType.UNKNOWN)
 }

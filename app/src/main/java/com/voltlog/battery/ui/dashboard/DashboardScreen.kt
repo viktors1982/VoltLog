@@ -37,6 +37,9 @@ import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thermostat
@@ -52,10 +55,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +84,8 @@ import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.SinceLastChargeAnchorType
+import com.voltlog.battery.domain.SinceLastChargeStats
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkSheet
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
@@ -110,6 +119,25 @@ fun DashboardScreen(
 
     var isIgnoringBatteryOpt by remember { mutableStateOf(checkIgnoringBatteryOpt(context)) }
     var showBenchmarkSheet by remember { mutableStateOf(false) }
+    var interruptionDismissedForSession by remember(state.settings.lastInterruptionTimestampMs) {
+        mutableStateOf(false)
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val noCardDataMsg = stringResource(R.string.report_card_no_data)
+    val exportErrorPrefix = stringResource(R.string.export_error)
+
+    LaunchedEffect(Unit) {
+        viewModel.shareEvents.collect { event ->
+            when (event) {
+                is ReportCardShareEvent.LaunchShare -> {
+                    runCatching { context.startActivity(event.intent) }
+                        .onFailure { err -> snackbarHostState.showSnackbar("$exportErrorPrefix: ${err.message}") }
+                }
+                ReportCardShareEvent.NoData -> snackbarHostState.showSnackbar(noCardDataMsg)
+                is ReportCardShareEvent.Error -> snackbarHostState.showSnackbar("$exportErrorPrefix: ${event.message}")
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -150,6 +178,7 @@ fun DashboardScreen(
     Scaffold(
         modifier = modifier,
         contentWindowInsets = topAndHorizontalInsets,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 windowInsets = topAndHorizontalInsets,
@@ -160,6 +189,12 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.shareReportCard(context) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.action_share_report_card)
+                        )
+                    }
                     IconButton(onClick = { showBenchmarkSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Bolt,
@@ -191,6 +226,24 @@ fun DashboardScreen(
                 )
             }
 
+            val showInterruption = !interruptionDismissedForSession && (
+                (state.settings.monitoringEnabled && !state.isServiceRunning) ||
+                    state.settings.lastInterruptionTimestampMs > 0L
+                )
+            if (showInterruption) {
+                item {
+                    BackgroundInterruptionBanner(
+                        isServiceRunning = state.isServiceRunning,
+                        interruptionTimestampMs = state.settings.lastInterruptionTimestampMs,
+                        onResume = { startMonitoring() },
+                        onDismiss = {
+                            interruptionDismissedForSession = true
+                            viewModel.dismissInterruptionBanner()
+                        }
+                    )
+                }
+            }
+
             if (!isIgnoringBatteryOpt) {
                 item {
                     BatteryOptimizationBanner(
@@ -205,8 +258,19 @@ fun DashboardScreen(
                     liveRatePercentPerHour = state.liveRatePercentPerHour,
                     etaFull = state.eta.minutesToFull,
                     eta80 = state.eta.minutesTo80,
-                    etaEmpty = state.eta.minutesToEmpty
+                    etaEmpty = state.eta.minutesToEmpty,
+                    dualCellMode = state.settings.dualCellMode
                 )
+            }
+
+            val sotStats = state.sinceLastCharge
+            if (sotStats != null) {
+                item {
+                    SinceLastChargeCard(
+                        stats = sotStats,
+                        onReset = { viewModel.resetSinceLastCharge() }
+                    )
+                }
             }
 
             item {
@@ -434,12 +498,247 @@ private fun BatteryOptimizationBanner(
 }
 
 @Composable
+private fun BackgroundInterruptionBanner(
+    isServiceRunning: Boolean,
+    interruptionTimestampMs: Long,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val accent = if (isServiceRunning) TempAmber else DischargingCoral
+    val bodyText = if (isServiceRunning && interruptionTimestampMs > 0L) {
+        stringResource(
+            R.string.banner_interruption_resumed_desc,
+            FormatUtils.formatDateTime(interruptionTimestampMs)
+        )
+    } else {
+        stringResource(R.string.banner_interruption_desc)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = accent.copy(alpha = 0.14f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.banner_interruption_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = bodyText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(R.string.action_dismiss))
+                }
+                if (!isServiceRunning) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilledTonalButton(onClick = onResume) {
+                        Text(text = stringResource(R.string.action_resume))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SinceLastChargeCard(
+    stats: SinceLastChargeStats,
+    onReset: () -> Unit
+) {
+    val anchorTime = FormatUtils.formatShortTime(stats.anchorTimestampMs)
+    val anchorBadge = when (stats.anchorType) {
+        SinceLastChargeAnchorType.CHARGE_THRESHOLD ->
+            stringResource(R.string.sot_anchor_charge, stats.startLevelPercent, anchorTime)
+        SinceLastChargeAnchorType.MANUAL_RESET ->
+            stringResource(R.string.sot_anchor_manual, anchorTime)
+        SinceLastChargeAnchorType.TRACKING_START ->
+            stringResource(R.string.sot_anchor_tracking, anchorTime)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = FullTeal,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.sot_card_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = anchorBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(onClick = onReset) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = stringResource(R.string.sot_reset_action),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.sot_screen_on),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = FormatUtils.formatDurationMs(stats.screenOnDurationMs),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = ChargingGreen
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.sot_screen_off),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = FormatUtils.formatDurationMs(stats.screenOffDurationMs),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = IdleIndigo
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = stringResource(R.string.sot_projected),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stats.projectedTotalScreenOnMs?.let { FormatUtils.formatDurationMs(it) } ?: "—",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = FullTeal
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.sot_used_format,
+                        stats.startLevelPercent,
+                        stats.currentLevelPercent,
+                        stats.usedPercent
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                val ratesText = when {
+                    stats.avgScreenOnDrainPctPerHour != null && stats.avgScreenOffDrainPctPerHour != null ->
+                        stringResource(
+                            R.string.sot_active_idle_rates,
+                            stats.avgScreenOnDrainPctPerHour,
+                            stats.avgScreenOffDrainPctPerHour
+                        )
+                    stats.avgScreenOnDrainPctPerHour != null ->
+                        stringResource(R.string.sot_active_rate_only, stats.avgScreenOnDrainPctPerHour)
+                    stats.avgScreenOffDrainPctPerHour != null ->
+                        stringResource(R.string.sot_idle_rate_only, stats.avgScreenOffDrainPctPerHour)
+                    else -> null
+                }
+                if (ratesText != null) {
+                    Text(
+                        text = ratesText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroBatteryCard(
     reading: LiveBatteryReading?,
     liveRatePercentPerHour: Double?,
     etaFull: Long?,
     eta80: Long?,
-    etaEmpty: Long?
+    etaEmpty: Long?,
+    dualCellMode: Boolean = false
 ) {
     val mode = reading?.mode ?: SessionMode.DISCHARGING_ACTIVE
     val modeColor = FormatUtils.modeColor(mode)
@@ -549,20 +848,31 @@ private fun HeroBatteryCard(
                 )
             }
 
-            if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
-                val thermalColor = FormatUtils.thermalColor(reading.thermalState)
-                val thermalLabel = thermalStateLabel(reading.thermalState)
-                val validHeadroom = reading.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
-                val headroomSuffix = if (validHeadroom != null) {
-                    val remainingPct = ((1.0f - validHeadroom).coerceIn(0f, 1f) * 100f).roundToInt()
-                    " • ${stringResource(R.string.thermal_headroom_format, remainingPct)}"
-                } else {
-                    ""
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
+                    val thermalColor = FormatUtils.thermalColor(reading.thermalState)
+                    val thermalLabel = thermalStateLabel(reading.thermalState)
+                    val validHeadroom = reading.thermalHeadroom?.takeIf { it.isFinite() && it >= 0f }
+                    val headroomSuffix = if (validHeadroom != null) {
+                        val remainingPct = ((1.0f - validHeadroom).coerceIn(0f, 1f) * 100f).roundToInt()
+                        " • ${stringResource(R.string.thermal_headroom_format, remainingPct)}"
+                    } else {
+                        ""
+                    }
+                    StatusPillBadge(
+                        text = "$thermalLabel$headroomSuffix",
+                        color = thermalColor
+                    )
                 }
-                StatusPillBadge(
-                    text = "$thermalLabel$headroomSuffix",
-                    color = thermalColor
-                )
+                if (dualCellMode) {
+                    StatusPillBadge(
+                        text = stringResource(R.string.dual_cell_active_badge),
+                        color = FullTeal
+                    )
+                }
             }
         }
     }

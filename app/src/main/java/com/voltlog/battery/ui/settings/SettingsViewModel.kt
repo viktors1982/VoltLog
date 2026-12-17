@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.voltlog.battery.VoltLogContainer
+import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.LiveBatteryReading
@@ -16,6 +17,7 @@ import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
+import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.PrivilegedBatteryInfo
 import com.voltlog.battery.monitor.VoltLogTileService
 import com.voltlog.battery.widget.VoltLogGlanceWidget
@@ -34,6 +36,7 @@ import kotlinx.coroutines.launch
 enum class ExportType(val mimeType: String) {
     SAMPLES_CSV("text/csv"),
     SESSIONS_CSV("text/csv"),
+    BENCHMARKS_CSV("text/csv"),
     JSON_ARCHIVE("application/json")
 }
 
@@ -191,6 +194,46 @@ class SettingsViewModel(
         }
     }
 
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    fun setDualCellMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDualCellMode(enabled)
+            runCatchingNonCancellation { batteryRepository.captureLivePreview() }
+        }
+    }
+
+    fun setSotResetThresholdPercent(percent: Int) {
+        viewModelScope.launch {
+            settingsRepository.setSotResetThresholdPercent(percent)
+        }
+    }
+
+    fun setLiveChargingUpdatesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setLiveChargingUpdatesEnabled(enabled)
+        }
+    }
+
+    fun setFloatingHudEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingHudEnabled(enabled)
+            if (enabled && !batteryRepository.isServiceRunning.value) {
+                BatteryMonitorService.start(context.applicationContext)
+            }
+        }
+    }
+
+    fun setFloatingHudPassThrough(passThrough: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingHudPassThrough(passThrough)
+        }
+    }
+
     fun onLanguageChanged(context: Context) {
         val appCtx = context.applicationContext
         VoltLogTileService.requestRefresh(appCtx)
@@ -222,6 +265,7 @@ class SettingsViewModel(
                 val file = when (type) {
                     ExportType.SAMPLES_CSV -> batteryRepository.exportSamplesCsvToCache()
                     ExportType.SESSIONS_CSV -> batteryRepository.exportSessionsCsvToCache()
+                    ExportType.BENCHMARKS_CSV -> batteryRepository.exportBenchmarksCsvToCache()
                     ExportType.JSON_ARCHIVE -> batteryRepository.exportJsonToCache()
                 }
                 if (file == null) {

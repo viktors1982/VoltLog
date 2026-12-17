@@ -257,4 +257,120 @@
     <string name="overnight_lost_charge">Kopā zaudēts</string>
     <string name="overnight_wakelock_warning" formatted="false">Deep Sleep zem 75% — iespējami fona wakelock, kas modina telefonu.</string>
     <string name="overnight_excellent_note">Veselīga nakts dīkstāve ar augstu Deep Sleep efektivitāti.</string>
+
+    <!-- Since Last Charge (SoT) -->
+    <string name="sot_card_title">Kopš pēdējās uzlādes</string>
+    <string name="sot_screen_on">Ekrāns iesl. (SoT)</string>
+    <string name="sot_screen_off">Ekrāns izsl.</string>
+    <string name="sot_projected">Prognoz. SoT</string>
+    <string name="sot_used_format">%1$d%% → %2$d%% (izlietots %3$d%%)</string>
+    <string name="sot_anchor_charge">Kopš %1$d%% • %2$s</string>
+    <string name="sot_anchor_manual">Manuāla atiest. • %1$s</string>
+    <string name="sot_anchor_tracking">Kopš sākuma • %1$s</string>
+    <string name="sot_reset_action">Atiestatīt</string>
+    <string name="sot_active_idle_rates">Aktīvi -%1$.1f%%/h • Dīkst. -%2$.2f%%/h</string>
+    <string name="sot_active_rate_only">Aktīvi -%1$.1f%%/h</string>
+    <string name="sot_idle_rate_only">Dīkst. -%1$.2f%%/h</string>
+    <string name="setting_sot_reset_threshold">SoT atiestatīšanas slieksnis</string>
+    <string name="setting_sot_reset_desc">Automātiski atiestatīt SoT, atvienojot lādētāju pie šī līmeņa vai augstāk</string>
+    <string name="sot_threshold_any_charge" formatted="false">Jebkura +10%</string>
+
+    <!-- Wi-Fi vs 5G vs 4G Drain -->
+    <string name="section_network_drain">Wi-Fi pret 5G un 4G patēriņu</string>
+    <string name="network_drain_subtitle">Izmērītā ekrāna izlāde pa tīkla veidiem (bez telefona atļaujām)</string>
+    <string name="network_drain_empty">Lieto telefonu ar ieslēgtu logošanu Wi-Fi, 5G vai 4G/LTE tīklos, lai salīdzinātu modema patēriņu.</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_5g">5G</string>
+    <string name="network_4g">4G / LTE</string>
+    <string name="network_other">2G / 3G</string>
+    <string name="network_offline">Bezsaistē</string>
+    <string name="network_unknown">Nezināms</string>
+    <string name="network_5g_vs_wifi_more">5G patērē par +%1$.0f%% vairāk nekā Wi-Fi</string>
+    <string name="network_5g_vs_wifi_less">5G patērē par %1$.0f%% mazāk nekā Wi-Fi</string>
+    <string name="network_5g_vs_4g_more">5G patērē par +%1$.0f%% vairāk nekā 4G/LTE</string>
+    <string name="network_5g_vs_4g_less">5G patērē par %1$.0f%% mazāk nekā 4G/LTE</string>
+    <string name="network_4g_vs_wifi_more">4G/LTE patērē par +%1$.0f%% vairāk nekā Wi-Fi</string>
+    <string name="network_4g_vs_wifi_less">4G/LTE patērē par %1$.0f%% mazāk nekā Wi-Fi</string>
+
+    <!-- Dual-Cell Battery Mode -->
+    <string name="setting_dual_cell_mode">Dual-Cell bateriju režīms (×2)</string>
+    <string name="setting_dual_cell_desc">Reizina mA un mAh ar 2 dual-cell telefoniem (OnePlus, OPPO, Realme, Xiaomi Pro/Ultra, ROG Phone)</string>
+    <string name="dual_cell_active_badge">Dual-Cell ×2</string>
+
+    <!-- Charger Benchmark Comparison, Grades & CC/CV Curve -->
+    <string name="benchmark_compare_title">Salīdzināt A pret B</string>
+    <string name="benchmark_compare_hint">Atzīmē jebkurus 2 saglabātos testus zemāk tiešam kabeļu/lādētāju verdiktam.</string>
+    <string name="benchmark_select_compare">Salīdzināt</string>
+    <string name="benchmark_selected_a">Izvēlēts A</string>
+    <string name="benchmark_selected_b">Izvēlēts B</string>
+    <string name="benchmark_clear_compare">Notīrīt</string>
+    <string name="benchmark_winner_faster">Uzvar %1$s (+%2$.0f%% ātrāks)</string>
+    <string name="benchmark_winner_generic">Uzvar %1$s</string>
+    <string name="benchmark_winner_tie">Praktiski vienādi</string>
+    <string name="benchmark_delta_power">Vid. jaudas Δ</string>
+    <string name="benchmark_delta_current">Vid. strāvas Δ</string>
+    <string name="benchmark_delta_stability">Stabilitātes Δ</string>
+    <string name="benchmark_delta_temp">Sasilšanas Δ</string>
+    <string name="benchmark_export_csv">Eksportēt testus (CSV)</string>
+    <string name="chart_cc_cv_title" formatted="false">CC/CV uzlādes līkne (% → W un °C)</string>
+    <string name="chart_cc_cv_subtitle" formatted="false">Zaļš = jauda (W) • Dzeltens = temp. (°C) • Raustīta = 80% robeža</string>
+
+    <!-- Shareable OLED Report Card -->
+    <string name="action_share_report_card">Dalīties ar atskaiti</string>
+    <string name="report_card_badge">BATERIJAS ATSKAITE</string>
+    <string name="report_card_sot">EKRĀNA LAIKS (SoT)</string>
+    <string name="report_card_screen_off">Ekrāns izsl.</string>
+    <string name="report_card_active_drain">Aktīvā izlāde</string>
+    <string name="report_card_overnight">NAKTS DĪKSTĀVE</string>
+    <string name="report_card_health">BATERIJAS VESELĪBA</string>
+    <string name="report_card_cycles">Cikli</string>
+    <string name="report_card_network">TĪKLA PATĒRIŅŠ (WI-FI VS 5G)</string>
+    <string name="report_card_footer" formatted="false">Izmērīts lokāli ar VoltLog • 100% bezsaistē</string>
+    <string name="report_card_share_title">Kopīgot VoltLog atskaites kartīti</string>
+    <string name="report_card_no_data">Vispirms ieraksti nedaudz baterijas telemetrijas, lai izveidotu atskaiti.</string>
+
+    <!-- Appearance, Onboarding & Interruption Banner -->
+    <string name="section_appearance">Izskats un tēma</string>
+    <string name="setting_theme_mode">Aplikācijas tēma</string>
+    <string name="theme_system">Sistēma (Material You)</string>
+    <string name="theme_dark">Tumšā</string>
+    <string name="theme_oled_black">OLED pilnīgi melnā</string>
+    <string name="theme_light">Gaišā</string>
+    <string name="onboarding_step_format">%1$d. solis no 3</string>
+    <string name="onboarding_skip">Izlaist</string>
+    <string name="onboarding_next">Tālāk</string>
+    <string name="onboarding_back">Atpakaļ</string>
+    <string name="onboarding_step1_title">Laipni lūdzam VoltLog</string>
+    <string name="onboarding_step1_desc" formatted="false">100% bezsaistes baterijas precizitāte. Apstiprini valodu, OLED tēmu un atpazīto ierīces profilu.</string>
+    <string name="onboarding_step2_title">0-WakeLock fona darbība</string>
+    <string name="onboarding_step2_desc">VoltLog aptur mērīšanu pie izslēgta ekrāna, lai netraucētu Android Deep Sleep. Atļauj paziņojumus un Neierobežotu režīmu, lai nakts dati nepazustu.</string>
+    <string name="onboarding_step3_title">Gatavs monitoringam</string>
+    <string name="onboarding_step3_desc" formatted="false">Sāc nepārtrauktu logošanu tūlīt un pēc izvēles ieslēdz 80% uzlādes limita signālu baterijas saudzēšanai.</string>
+    <string name="onboarding_grant_notif">Atļaut paziņojumus</string>
+    <string name="onboarding_notif_granted">Paziņojumi atļauti</string>
+    <string name="onboarding_battery_unrestricted">Neierobežots režīms aktīvs</string>
+    <string name="onboarding_enable_80_alarm" formatted="false">Ieslēgt 80% uzlādes limita signālu</string>
+    <string name="onboarding_start_and_finish">Sākt monitoringu</string>
+    <string name="onboarding_finish_later">Izpētīt vispirms</string>
+    <string name="setting_replay_onboarding">Atvērt sākuma ceļvedi</string>
+    <string name="banner_interruption_title">Fona logošana tika pārtraukta</string>
+    <string name="banner_interruption_desc">Android apturēja monitoringu pēc pārstartēšanas vai atjauninājuma. Nospied Turpināt, lai atsāktu logošanu.</string>
+    <string name="banner_interruption_resumed_desc">Android apturēja monitoringu pēc pārstartēšanas vai atjauninājuma (%1$s), un tagad logošana ir atsākta.</string>
+    <string name="action_resume">Turpināt</string>
+    <string name="action_dismiss">Paslēpt</string>
+    <string name="notif_boot_resume_title">VoltLog monitorings apturēts pēc pārstartēšanas</string>
+    <string name="notif_boot_resume_body">Pieskaries, lai atsāktu nepārtrauktu baterijas logošanu.</string>
+
+    <!-- Android 16/17 Live Updates & Floating HUD -->
+    <string name="notif_live_charging_channel_name">Tiešā uzlādes progresa josla (Android 16+)</string>
+    <string name="notif_live_charging_channel_desc">Segmentēta CC/CV uzlādes progresa josla uz bloķēšanas ekrāna un statusa joslā.</string>
+    <string name="notif_action_hide_hud">Izslēgt HUD</string>
+    <string name="setting_live_charging_updates">Android 16/17 tiešais uzlādes progress</string>
+    <string name="setting_live_charging_desc" formatted="false">Rāda segmentētu 0–80% / 80–100% uzlādes joslu bloķēšanas ekrānā un statusa joslas čipā</string>
+    <string name="setting_live_charging_promo_settings">Atļaut Live Updates sistēmas iestatījumos</string>
+    <string name="setting_floating_hud">Peldošais jaudas un temp. HUD</string>
+    <string name="setting_floating_hud_desc">Brīvprātīgs caurspīdīgs indikators (W un °C) virs spēlēm vai kameras. Automātiski paslēpjas, izslēdzot ekrānu.</string>
+    <string name="setting_floating_hud_passthrough">Caurklikšķināms režīms (spēlēm/kamerai)</string>
+    <string name="setting_floating_hud_passthrough_desc">Visi pieskārieni iet cauri HUD. Izslēdz jebkurā brīdī ar paziņojuma pogu Izslēgt HUD.</string>
+    <string name="setting_floating_hud_permission">Piešķirt pārklājuma atļauju</string>
 </resources>

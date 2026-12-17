@@ -1,5 +1,6 @@
 package com.voltlog.battery.ui.analytics
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -16,22 +17,32 @@ import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryAnalyticsSummary
 import com.voltlog.battery.domain.BatteryHealthEstimator
 import com.voltlog.battery.domain.BatteryHealthReport
+import com.voltlog.battery.domain.NetworkDrainAnalyzer
+import com.voltlog.battery.domain.NetworkDrainComparison
 import com.voltlog.battery.domain.OvernightScorecard
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
+import com.voltlog.battery.domain.SinceLastChargeCalculator
 import com.voltlog.battery.monitor.AppUsageReader
+import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
+import com.voltlog.battery.ui.share.BatteryReportCardRenderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AppDrainUiItem(
@@ -48,7 +59,8 @@ data class AnalyticsUiState(
     val healthReport: BatteryHealthReport? = null,
     val overnightScorecard: OvernightScorecard? = null,
     val hasUsageAccess: Boolean = false,
-    val appDrainItems: List<AppDrainUiItem> = emptyList()
+    val appDrainItems: List<AppDrainUiItem> = emptyList(),
+    val networkDrainComparison: NetworkDrainComparison? = null
 )
 
 private data class RangeBundle(
@@ -58,9 +70,10 @@ private data class RangeBundle(
     val designCapacityMah: Int
 )
 
-private data class AppDrainBundle(
+private data class AppAndNetworkBundle(
     val hasUsageAccess: Boolean,
-    val appDrainItems: List<AppDrainUiItem>
+    val appDrainItems: List<AppDrainUiItem>,
+    val networkDrainComparison: NetworkDrainComparison
 )
 
 private data class GlobalHealthBundle(
@@ -71,13 +84,16 @@ private data class GlobalHealthBundle(
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnalyticsViewModel(
     private val batteryRepository: BatteryRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     private val appUsageReader: AppUsageReader
 ) : ViewModel() {
 
     private val selectedRange = MutableStateFlow(AnalyticsRange.HOURS_24)
     private val showWattsInChart = MutableStateFlow(false)
     private val manualRefreshTick = MutableStateFlow(0L)
+
+    private val _shareEvents = MutableSharedFlow<ReportCardShareEvent>(extraBufferCapacity = 1)
+    val shareEvents: SharedFlow<ReportCardShareEvent> = _shareEvents.asSharedFlow()
 
     // Slides the left window boundary forward automatically while Analytics is visible.
     private val windowClockFlow = flow {
@@ -140,28 +156,34 @@ class AnalyticsViewModel(
     }
 
     // Decoupled from per-sample Room emissions so UsageStatsManager IPC + 10k-sample correlation
-    // only refreshes on range selection, 60s window advance, ON_RESUME, or design capacity change.
-    private val appDrainFlow = combine(
+    // and Wi-Fi/5G/4G radio aggregation refresh on range change, 60s window advance, or ON_RESUME.
+    private val appAndNetworkFlow = combine(
         windowSpecFlow,
         designCapacityFlow
     ) { (range, nowMs), designCapacityMah ->
         Triple(range, nowMs, designCapacityMah)
     }.flatMapLatest { (range, nowMs, designCapacityMah) ->
         flow {
+            val sinceMs = nowMs - range.durationMs
             val usageGranted = appUsageReader.hasUsageAccess()
             val items = if (usageGranted) {
                 computeAppDrainItems(
-                    sinceMs = nowMs - range.durationMs,
+                    sinceMs = sinceMs,
                     nowMs = nowMs,
                     designCapacityMah = designCapacityMah
                 )
             } else {
                 emptyList()
             }
+            val networkComparison = computeNetworkComparison(
+                sinceMs = sinceMs,
+                designCapacityMah = designCapacityMah
+            )
             emit(
-                AppDrainBundle(
+                AppAndNetworkBundle(
                     hasUsageAccess = usageGranted,
-                    appDrainItems = items
+                    appDrainItems = items,
+                    networkDrainComparison = networkComparison
                 )
             )
         }
@@ -170,9 +192,9 @@ class AnalyticsViewModel(
     val uiState: StateFlow<AnalyticsUiState> = combine(
         rangeDataFlow,
         globalHealthFlow,
-        appDrainFlow,
+        appAndNetworkFlow,
         showWattsInChart
-    ) { rangeBundle, globalBundle, appDrainBundle, showWatts ->
+    ) { rangeBundle, globalBundle, appNetBundle, showWatts ->
         AnalyticsUiState(
             selectedRange = rangeBundle.range,
             summary = rangeBundle.summary,
@@ -181,14 +203,35 @@ class AnalyticsViewModel(
             designCapacityMah = rangeBundle.designCapacityMah,
             healthReport = globalBundle.healthReport,
             overnightScorecard = globalBundle.overnightScorecard,
-            hasUsageAccess = appDrainBundle.hasUsageAccess,
-            appDrainItems = appDrainBundle.appDrainItems
+            hasUsageAccess = appNetBundle.hasUsageAccess,
+            appDrainItems = appNetBundle.appDrainItems,
+            networkDrainComparison = appNetBundle.networkDrainComparison
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AnalyticsUiState()
     )
+
+    private suspend fun computeNetworkComparison(
+        sinceMs: Long,
+        designCapacityMah: Int
+    ): NetworkDrainComparison = withContext(Dispatchers.IO) {
+        try {
+            val samples = batteryRepository.getNetworkDischargeSamplesSince(
+                sinceMs = sinceMs,
+                limit = MAX_NETWORK_SAMPLES
+            )
+            NetworkDrainAnalyzer.analyze(
+                samples = samples,
+                designCapacityMah = designCapacityMah
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            NetworkDrainAnalyzer.analyze(emptyList(), designCapacityMah)
+        }
+    }
 
     private suspend fun computeAppDrainItems(
         sinceMs: Long,
@@ -237,9 +280,64 @@ class AnalyticsViewModel(
 
     fun createUsageAccessIntent() = appUsageReader.createUsageAccessSettingsIntent()
 
+    fun shareReportCard(context: Context) {
+        viewModelScope.launch {
+            try {
+                val state = uiState.value
+                val settings = settingsRepository.getCurrentSettings()
+                val recentSessions = batteryRepository.observeSessions(limit = 1_000).first()
+                val live = batteryRepository.liveReading.value
+                val sinceLastCharge = SinceLastChargeCalculator.compute(
+                    sessions = recentSessions,
+                    resetThresholdPercent = settings.sotResetThresholdPercent,
+                    manualResetTimestampMs = settings.sotManualResetTimestampMs,
+                    designCapacityMah = settings.designCapacityMah,
+                    liveReading = live,
+                    manualResetLevelPercent = settings.sotManualResetLevelPercent
+                )
+                val currentNetComp = state.networkDrainComparison
+                val netComp = if (currentNetComp != null && currentNetComp.buckets.isNotEmpty()) {
+                    currentNetComp
+                } else {
+                    val sevenDaysAgo = System.currentTimeMillis() - (7L * 24L * 3_600_000L)
+                    computeNetworkComparison(
+                        sinceMs = sevenDaysAgo,
+                        designCapacityMah = settings.designCapacityMah
+                    )
+                }
+                val hasAnything = sinceLastCharge != null ||
+                    state.overnightScorecard != null ||
+                    state.healthReport?.measuredFullCapacityMah != null ||
+                    netComp.buckets.isNotEmpty()
+                if (!hasAnything) {
+                    _shareEvents.emit(ReportCardShareEvent.NoData)
+                    return@launch
+                }
+
+                val cardData = BatteryReportCardRenderer.buildData(
+                    context = context,
+                    sinceLastCharge = sinceLastCharge,
+                    overnight = state.overnightScorecard,
+                    healthReport = state.healthReport,
+                    networkComparison = netComp,
+                    designCapacityMah = settings.designCapacityMah,
+                    hardwareCycleCount = live?.cycleCount
+                )
+                val file = BatteryReportCardRenderer.renderAndSavePng(context, cardData)
+                val intent = BatteryReportCardRenderer.createShareIntent(context, file)
+                _shareEvents.emit(ReportCardShareEvent.LaunchShare(intent))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _shareEvents.emit(ReportCardShareEvent.Error(t.message ?: "Error"))
+            }
+        }
+    }
+
     companion object {
         private const val WINDOW_REFRESH_INTERVAL_MS = 60_000L
         private const val MAX_APP_DRAIN_SAMPLES = 10_000
+        private const val MAX_NETWORK_SAMPLES = 12_000
         private const val MAX_APP_DRAIN_ITEMS = 10
 
         fun factory(container: VoltLogContainer): ViewModelProvider.Factory = viewModelFactory {

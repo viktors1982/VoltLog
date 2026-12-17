@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BatterySessionEntity::class,
         ChargerBenchmarkEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(BatteryTypeConverters::class)
@@ -59,6 +59,27 @@ abstract class VoltLogDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val hasNetworkTypeColumn = db.query("PRAGMA table_info(`battery_samples`)").use { cursor ->
+                    var found = false
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0 && cursor.getString(nameIdx) == "networkType") {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (!hasNetworkTypeColumn) {
+                    db.execSQL(
+                        "ALTER TABLE `battery_samples` ADD COLUMN `networkType` TEXT NOT NULL DEFAULT 'UNKNOWN'"
+                    )
+                }
+            }
+        }
+
         @Volatile
         private var instance: VoltLogDatabase? = null
 
@@ -69,7 +90,7 @@ abstract class VoltLogDatabase : RoomDatabase() {
                     VoltLogDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

@@ -1,10 +1,10 @@
-# VoltLog — Android Battery Telemetry Monitor
+# VoltLog v2.0 — Android Battery Telemetry Monitor
 
-**Live Discharge • Charging Current & Power • Smart Alerts • Battery Health & Wear • Charger Benchmark • Material You Widgets • Overnight Deep Sleep • Per-App Drain • CSV / JSON Logging**
+**SoT Since Last Charge (80% Limit) • Wi-Fi vs 5G vs 4G Drain • Dual-Cell ×2 Mode • Charger A vs B Compare & CC/CV Curve • Shareable OLED Report Card PNG • OLED Pure Black Theme • Android 16/17 Live Updates • Floating Power HUD • 0-WakeLock Deep Sleep**
 
 [English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md)
 
-> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3)**, **Jetpack Glance**, **Room SQLite (v2 with schema export & migration)**, **DataStore**, and **WorkManager**. Designed for **Google Pixel 10 Pro XL** (Android 15/16/17) and compatible with any **Android 8.0+ (API 26+)** device. 100% offline with zero ads, zero cloud tracking, English default UI, full Latvian localization, and an in-app Language Switcher.
+> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v3 with schema export & `1→2→3` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
 
 ---
 
@@ -29,34 +29,37 @@
    - Tracks 30-day **Li-ion chemical wear cycles** using a non-linear voltage-stress curve (`20% → 80%` ≈ `0.20` cycles vs `20% → 100%` ≈ `0.85` cycles).
    - **Optional ADB HAL Diagnostics (Android 14+):** Displays hardware State of Health (`%`), manufacture date, and first-usage date when power users grant `android.permission.BATTERY_STATS` via ADB.
 
-4. **Charger & USB-C Cable Benchmark**
-   - Run a **60-second benchmark** (or save early after 10s) on any USB-PD PPS brick, USB-C cable, or Qi2 wireless charger.
-   - Measures average & peak `W` / `mA`, voltage range, temperature rise (`Δ°C`), and current stability (`%`), saving results in Room DB v2 for side-by-side comparison.
+4. **Charger & USB-C Cable Benchmark (A vs B Comparator + Grades + CC/CV Curve)**
+   - Run a **60-second benchmark** (or save early after 10s) on any USB-PD PPS brick, USB-C cable, or Qi2 wireless charger with automatic **`A+`–`D` quality grades**.
+   - Select any 2 saved tests for an instant head-to-head **A vs B verdict** (`Δ W`, `% faster`, `Δ mA`, `Δ stability`, `Δ °C`) and export benchmarks directly to **CSV** (or full JSON archive).
+   - Charging session details include a true **CC/CV Charging Curve (`% → W & °C`)** with an `80%` taper milestone line.
 
-5. **Ecosystem Surfaces: Glance Widgets, Quick Settings Tile & Status Bar Icon**
-   - **Material You Glance Widgets:** Responsive `2×1` compact pill (`%`, `mA`, `W`, `°C`) and `4×2` expanded telemetry widget (adding live ETA, latest overnight `Deep Sleep %`, and a one-tap refresh action) with zero WakeLocks.
-   - **Quick Settings Tile (`VoltLogTileService`):** Shows live telemetry (`+4.2 A • 18W` / `-380 mA • 30°C` / `Paused`) and starts/stops monitoring with one tap.
-   - **Dynamic Status Bar Icon:** Switch the live notification icon in Settings between standard Battery icon, live Current (`mA`/`A`), Power (`W`), or Temperature (`°C`).
-   - **Pixel Themed Icon:** Full adaptive `<monochrome>` launcher layer for Android 13+ Material You themed icons.
+5. **SoT Since Last Charge, Wi-Fi vs 5G vs 4G Drain, Dual-Cell (`×2`) & Shareable OLED Report Card**
+   - **SoT Since Last Charge:** Tracks exact Screen-On Time, Screen-Off time, active/idle `%/h`, and projected full-cycle SoT with configurable reset threshold (`70%` / `80%` / `85%` / `90%` / `95%` / `Any +10%` / manual reset) — ideal for 80% charge-limit users.
+   - **Wi-Fi vs 5G vs 4G/LTE Drain:** Measures time-weighted `mA`, `W`, and `%/h` per active radio using only `ACCESS_NETWORK_STATE` + Android 12+ `TelephonyDisplayInfo` (zero `READ_PHONE_STATE` permission).
+   - **Dual-Cell (`×2`) Battery Mode:** Auto-detects 2S dual-cell flagships (OnePlus, OPPO, Realme, Xiaomi Pro/Ultra, ROG Phone) with a 1-tap toggle in Settings to prevent half-current / 50%-capacity readings.
+   - **Shareable OLED Report Card PNG:** 1-tap crisp `1080×1350` pure-black summary card (SoT, Overnight Grade, Health %, Wi-Fi vs 5G) shared via `FileProvider`.
 
-6. **Zero-WakeLock Idle, Overnight Standby Scorecard & Per-App Drain**
+6. **Ecosystem Surfaces: Android 16/17 Live Updates, Floating HUD, Glance Widgets & OLED Pure Black**
+   - **Android 16/17 Live Charging Progress:** Segmented `Notification.ProgressStyle` (`0–80%` green CC fast phase + `80–100%` teal CV taper + `80%` milestone) with status bar Live Update chip (`setShortCriticalText`).
+   - **Floating Power & Temp HUD (Opt-in):** Compact translucent overlay (`-5.4W • 38.2°C`) over games/camera with draggable or click-through (`FLAG_NOT_TOUCHABLE`) mode and 1-tap **Hide HUD** in the notification.
+   - **3-Step Onboarding & OLED Pure Black (`#000000`) Theme:** Choose System (Material You), Dark, OLED Pure Black, or Light, plus a background interruption resume banner after OS updates/reboots.
+   - **Material You Glance Widgets, Quick Settings Tile & Dynamic Status Bar Icon:** Responsive `2×1` + `4×2` widgets, 1-tap QS Tile, live `mA`/`W`/`°C` status icon, and monochrome themed app icon.
+
+7. **Zero-WakeLock Idle, Overnight Standby Scorecard, Per-App Drain & Data Export**
    - While **Screen ON** or **Charging**, VoltLog logs samples at your chosen interval (`2s`–`60s`). When **Screen OFF & Unplugged**, VoltLog records exact transition boundaries and **stops periodic polling with 0 WakeLocks** so Android Doze / Deep Sleep runs uninterrupted.
-   - **Overnight Standby Scorecard:** Automatically grades your latest long standby session (`≥ 3h`) from **`A+` to `D`** based on `%/h` drain rate, `Deep Sleep %`, average `mA`, total lost `mAh`, and wakelock warnings (`Deep Sleep < 75%`).
-   - **Per-App Battery Usage (Opt-in):** Optionally grant Android *Usage Access* (`PACKAGE_USAGE_STATS`) to correlate foreground app windows on-device with recorded discharging `mA` samples (`mA`, `mAh`, `%` per app).
-
-7. **Data Export for External Analysis**
-   - **Samples CSV**, **Sessions Summary CSV**, and **Full JSON Archive** using keyset-paged streaming writes and `Locale.US` decimal dots, shared via `FileProvider`.
+   - **Overnight Standby Scorecard (`A+`–`D`), Opt-in Per-App Battery Usage, and Streaming CSV/JSON Export** (Samples CSV, Sessions CSV, Benchmarks CSV, Full JSON Archive).
 
 ### Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Language & UI | Kotlin 2.0, Jetpack Compose (Material 3, Dynamic Color / Material You, Edge-to-Edge) |
-| Widgets & Surfaces | Jetpack Glance 1.1 (`glance-appwidget` + `glance-material3`), `TileService`, `IconCompat` |
-| Persistence | Room 2.7 (SQLite v2, `exportSchema = true`, `MIGRATION_1_2`) + Jetpack DataStore Preferences |
-| Background | `LifecycleService` (`specialUse` FGS), `WorkManager` periodic retention/fallback |
-| CI & Testing | GitHub Actions (`android-ci.yml`), JUnit 4, Kotlin Coroutines Test, real SQLite migration verification |
-| Compatibility | `minSdk 26` (Android 8.0) → `compileSdk / targetSdk 35` (Android 15/16/17 ready) |
+| Language & UI | Kotlin 2.0, Jetpack Compose (Material 3, Material You + OLED Pure Black `#000000`, Edge-to-Edge) |
+| Widgets & Surfaces | Android 16 `Notification.ProgressStyle` Live Updates, Floating WindowManager HUD, Jetpack Glance 1.1, `TileService`, `IconCompat` |
+| Persistence | Room 2.7 (SQLite v3, `exportSchema = true`, `MIGRATION_1_2` + `MIGRATION_2_3`) + Jetpack DataStore Preferences |
+| Background | `LifecycleService` (`specialUse` FGS), `WorkManager` periodic retention/fallback, 0-WakeLock idle |
+| CI & Testing | GitHub Actions (`android-ci.yml`), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3` migration verification |
+| Compatibility | `minSdk 26` (Android 8.0) → `compileSdk / targetSdk 36` (Android 16/17 native) |
 
 ### Building & Testing
 
@@ -98,17 +101,20 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    - Rēķina pēdējo 30 dienu **ķīmiskā nolietojuma ciklus** (`20% → 80%` ≈ `0.20` cikli pret `20% → 100%` ≈ `0.85` cikli).
    - **Pēc izvēles ADB HAL diagnostika (Android 14+):** Parāda aparatūras `State of Health %`, ražošanas un pirmās lietošanas datumu, ja lietotājs piešķīris `BATTERY_STATS` caur ADB.
 
-4. **Lādētāja un USB-C kabeļa tests (*Benchmark*)**
-   - 60 sekunžu tests USB-PD PPS, USB-C kabeļu un Qi2 bezvadu lādētāju salīdzināšanai: vidējā un pīķa jauda (`W`) / strāva (`mA`), sprieguma diapazons, temperatūras pieaugums (`Δ°C`) un stabilitāte (`%`), saglabājot rezultātus Room DB v2.
+4. **Lādētāja un USB-C kabeļa tests (A pret B salīdzinātājs, atzīmes un CC/CV līkne)**
+   - 60 sekunžu tests ar automātisku kvalitātes atzīmi (**`A+`–`D`**), tiešu **A pret B salīdzinājuma verdiktu** (`Δ W`, `% ātrāks`, `Δ mA`, `Δ stabilitāte`, `Δ °C`) un **CSV eksportu**.
+   - Uzlādes sesiju detaļās iekļauta reāla **CC/CV uzlādes līkne (`% → W un °C`)** ar 80% pārejas atzīmi.
 
-5. **Sākuma ekrāna logrīki, Quick Settings flīze un statusa joslas ikona**
-   - **Jetpack Glance Material You logrīki:** Kompaktais `2×1` un paplašinātais `4×2` telemetrijas logrīks (ar ETA, pēdējo nakts *Deep Sleep %* un atjaunošanas pogu) bez WakeLock.
-   - **Quick Settings flīze:** Rāda reāllaika statusu un ar 1 pieskārienu ieslēdz/aptur logošanu.
-   - **Dinamiskā statusa joslas ikona:** Izvēlies baterijas ikonu, `mA`, `W` vai `°C` tieši statusa joslā, kā arī pilns Pixel Material You `<monochrome>` aplikācijas ikonas atbalsts.
+5. **SoT kopš pēdējās uzlādes, Wi-Fi pret 5G/4G, Dual-Cell (`×2`) un dalāmā OLED kartīte**
+   - **SoT kopš pēdējās uzlādes:** Precīzs ekrāna laiks, dīkstāve un prognozētais cikla SoT ar pielāgojamu atiestatīšanas slieksni (`70%`–`95%`, `Jebkura +10%` vai manuāli).
+   - **Wi-Fi pret 5G un 4G/LTE patēriņš:** Mēra reālo `mA`, `W` un `%/h` starpību starp tīkliem (tikai `ACCESS_NETWORK_STATE`, bez `READ_PHONE_STATE`).
+   - **Dual-Cell (`×2`) bateriju režīms:** Automātiski atpazīst populārākos 2S dual-cell telefonus (OnePlus, OPPO, Realme, Xiaomi Pro/Ultra, ROG Phone) + 1-slēdža pārslēgs iestatījumos.
+   - **Dalāmā OLED atskaites kartīte (PNG):** 1-pieskāriena `1080×1350` melna PNG kartīte dalīšanai Reddit / X / Telegram.
 
-6. **0-WakeLock dīkstāve, Nakts dīkstāves novērtējums un patēriņš pa aplikācijām**
-   - **Nakts dīkstāves novērtējums (*Overnight Scorecard*):** Automātiski piešķir atzīmi **`A+`–`D`** garākām dīkstāves sesijām (`≥ 3h`) pēc `%/h`, `Deep Sleep %`, vid. `mA`, zaudētā `mAh` un *wakelock* brīdinājuma (`< 75%`).
-   - **Patēriņš pa aplikācijām (pēc izvēles):** Ar brīvprātīgu *Usage Access* atļauju lokāli ierīcē sasaista aktīvās lietotnes ar izmērīto strāvu (`mA` un `mAh`).
+6. **Android 16/17 Live Updates, Peldošais HUD, OLED Pure Black un 3 soļu Onboarding**
+   - **Android 16/17 Live Charging Progress:** Segmentēta `Notification.ProgressStyle` uzlādes josla (`0–80%` zaļa / `80–100%` zila) uz bloķēšanas ekrāna un statusa joslas čipā.
+   - **Peldošais jaudas un temp. HUD (pēc izvēles):** Kompakts caurspīdīgs indikators (`W • °C`) virs spēlēm vai kameras (pārvietojams vai caurklikšķināms `FLAG_NOT_TOUCHABLE`, ar 1-pieskāriena izslēgšanu paziņojumā).
+   - **3 soļu Onboarding, OLED Pure Black (`#000000`) tēma** un fona darbības pārtraukuma brīdinājums pēc ierīces pārstartēšanas.
 
-7. **Datu eksports un CI/CD**
-   - Straumējošs **CSV** un **JSON** eksports analīzei (Excel / Google Sheets / Python), GitHub Actions automātiskie testi + Lint + debug `.apk` (`.github/workflows/android-ci.yml`) un Google Play publicēšanas gatavība (`PRIVACY.md`, `docs/GOOGLE_PLAY_RELEASE.md`).
+7. **Glance logrīki, Quick Settings flīze, 0-WakeLock nakts novērtējums un datu eksports**
+   - Materiālie `2×1` un `4×2` logrīki, QS flīze, dinamiskā statusa joslas ikona, nakts dīkstāves novērtējums (`A+`–`D`), brīvprātīgs patēriņš pa aplikācijām un straumējošs **CSV** / **JSON** eksports.

@@ -1,6 +1,10 @@
 package com.voltlog.battery.ui.benchmark
 
+import android.content.ClipData
+import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,8 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Warning
@@ -27,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,10 +52,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.domain.BenchmarkComparison
+import com.voltlog.battery.domain.BenchmarkWinner
 import com.voltlog.battery.domain.ChargerBenchmarkEngine
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
@@ -62,9 +72,13 @@ import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.theme.ChargingGreen
+import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.ui.theme.FullTeal
 import com.voltlog.battery.ui.theme.TempAmber
 import com.voltlog.battery.ui.theme.TempHotRed
+import kotlinx.coroutines.delay
+import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -73,15 +87,55 @@ fun ChargerBenchmarkSheet(
     onDismiss: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var labelInput by rememberSaveable { mutableStateOf("") }
     var showSavedBanner by remember { mutableStateOf(false) }
+    var exportStatusMessage by remember { mutableStateOf<String?>(null) }
+    val emptyExportMsg = stringResource(R.string.export_empty)
+    val errorExportPrefix = stringResource(R.string.export_error)
 
     LaunchedEffect(Unit) {
         viewModel.savedEvents.collect {
             showSavedBanner = true
             delay(3_000L)
             showSavedBanner = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.exportEvents.collect { event ->
+            when (event) {
+                is BenchmarkExportEvent.ShareCsv -> {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_STREAM, event.uri)
+                        putExtra(Intent.EXTRA_SUBJECT, event.fileName)
+                        clipData = ClipData.newUri(context.contentResolver, event.fileName, event.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, event.fileName).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { context.startActivity(chooser) }
+                        .onFailure { err ->
+                            exportStatusMessage = "$errorExportPrefix: ${err.message ?: ""}".trimEnd(':', ' ')
+                        }
+                }
+                BenchmarkExportEvent.Empty -> {
+                    exportStatusMessage = emptyExportMsg
+                }
+                is BenchmarkExportEvent.Error -> {
+                    exportStatusMessage = "$errorExportPrefix: ${event.message}"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(exportStatusMessage) {
+        if (exportStatusMessage != null) {
+            delay(4_000L)
+            exportStatusMessage = null
         }
     }
 
@@ -125,6 +179,13 @@ fun ChargerBenchmarkSheet(
                         StatusPillBadge(
                             text = stringResource(R.string.benchmark_saved_msg),
                             color = ChargingGreen
+                        )
+                    }
+                    val exportMsg = exportStatusMessage
+                    if (exportMsg != null) {
+                        StatusPillBadge(
+                            text = exportMsg,
+                            color = TempAmber
                         )
                     }
                 }
@@ -294,7 +355,42 @@ fun ChargerBenchmarkSheet(
             }
 
             item {
-                SectionHeader(title = stringResource(R.string.benchmark_saved_title))
+                SectionHeader(
+                    title = stringResource(R.string.benchmark_saved_title),
+                    trailing = if (state.benchmarks.isNotEmpty()) {
+                        {
+                            TextButton(onClick = { viewModel.exportBenchmarksCsv(context) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "CSV")
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+
+            val activeComparison = state.comparison
+            if (activeComparison != null) {
+                item {
+                    BenchmarkComparisonCard(
+                        comparison = activeComparison,
+                        onClear = { viewModel.clearCompareSelection() }
+                    )
+                }
+            } else if (state.benchmarks.size >= 2) {
+                item {
+                    Text(
+                        text = stringResource(R.string.benchmark_compare_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             if (state.benchmarks.isEmpty()) {
@@ -319,11 +415,14 @@ fun ChargerBenchmarkSheet(
                     items = state.benchmarks,
                     key = { it.id }
                 ) { benchmark ->
+                    val slotIdx = state.selectedCompareIds.indexOf(benchmark.id)
                     BenchmarkResultCard(
                         benchmark = benchmark,
                         relativePowerFraction = (benchmark.peakPowerW / maxBenchmarkPowerW)
                             .toFloat()
                             .coerceIn(0.05f, 1f),
+                        compareSlotIndex = slotIdx,
+                        onToggleCompare = { viewModel.toggleCompareSelection(benchmark.id) },
                         onDelete = { viewModel.deleteBenchmark(benchmark.id) }
                     )
                 }
@@ -333,11 +432,115 @@ fun ChargerBenchmarkSheet(
 }
 
 @Composable
+private fun BenchmarkComparisonCard(
+    comparison: BenchmarkComparison,
+    onClear: () -> Unit
+) {
+    val winnerText = when (comparison.winner) {
+        BenchmarkWinner.A -> {
+            val adv = comparison.winnerPowerAdvantagePercent
+            if (adv != null && adv >= 1.0) {
+                stringResource(R.string.benchmark_winner_faster, comparison.benchmarkA.label, adv)
+            } else {
+                stringResource(R.string.benchmark_winner_generic, comparison.benchmarkA.label)
+            }
+        }
+        BenchmarkWinner.B -> {
+            val adv = comparison.winnerPowerAdvantagePercent
+            if (adv != null && adv >= 1.0) {
+                stringResource(R.string.benchmark_winner_faster, comparison.benchmarkB.label, adv)
+            } else {
+                stringResource(R.string.benchmark_winner_generic, comparison.benchmarkB.label)
+            }
+        }
+        BenchmarkWinner.TIE -> stringResource(R.string.benchmark_winner_tie)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = ChargingGreen.copy(alpha = 0.12f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
+                        contentDescription = null,
+                        tint = ChargingGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.benchmark_compare_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                TextButton(onClick = onClear) {
+                    Text(text = stringResource(R.string.benchmark_clear_compare))
+                }
+            }
+
+            StatusPillBadge(
+                text = "$winnerText • ${comparison.gradeA.badge} vs ${comparison.gradeB.badge}",
+                color = ChargingGreen
+            )
+
+            Text(
+                text = "A: ${comparison.benchmarkA.label}  vs  B: ${comparison.benchmarkB.label}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            KeyValueRow(
+                label = stringResource(R.string.benchmark_delta_power),
+                value = FormatUtils.formatSignedWatts(comparison.avgPowerDeltaW),
+                valueColor = if (comparison.avgPowerDeltaW >= 0.0) ChargingGreen else DischargingCoral
+            )
+            KeyValueRow(
+                label = stringResource(R.string.benchmark_delta_current),
+                value = FormatUtils.formatSignedMa(comparison.avgCurrentDeltaMa)
+            )
+            val stabSign = if (comparison.stabilityDeltaPercent > 0.05) "+" else ""
+            KeyValueRow(
+                label = stringResource(R.string.benchmark_delta_stability),
+                value = String.format(Locale.getDefault(), "%s%.1f%%", stabSign, comparison.stabilityDeltaPercent),
+                valueColor = if (comparison.stabilityDeltaPercent >= 0.0) ChargingGreen else TempAmber
+            )
+            KeyValueRow(
+                label = stringResource(R.string.benchmark_delta_temp),
+                value = FormatUtils.formatSignedTempDelta(comparison.tempDeltaDiffC),
+                valueColor = if (abs(comparison.tempDeltaDiffC) < 0.2 || comparison.tempDeltaDiffC <= 0.0) ChargingGreen else TempHotRed
+            )
+        }
+    }
+}
+
+@Composable
 private fun BenchmarkResultCard(
     benchmark: ChargerBenchmarkEntity,
     relativePowerFraction: Float,
+    compareSlotIndex: Int,
+    onToggleCompare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val grade = remember(benchmark) { ChargerBenchmarkEngine.computeGrade(benchmark) }
+    val gradeColor = FormatUtils.benchmarkGradeColor(grade)
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -356,6 +559,20 @@ private fun BenchmarkResultCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(gradeColor.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = grade.badge,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = gradeColor
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = benchmark.label,
@@ -380,6 +597,29 @@ private fun BenchmarkResultCard(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                val chipLabel = when (compareSlotIndex) {
+                    0 -> stringResource(R.string.benchmark_selected_a)
+                    1 -> stringResource(R.string.benchmark_selected_b)
+                    else -> stringResource(R.string.benchmark_select_compare)
+                }
+                FilterChip(
+                    selected = compareSlotIndex >= 0,
+                    onClick = onToggleCompare,
+                    label = { Text(text = chipLabel) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
             }
 
             LinearProgressIndicator(

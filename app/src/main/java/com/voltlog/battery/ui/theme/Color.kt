@@ -21,6 +21,17 @@ val DarkOnBackground = Color(0xFFE6EDF3)
 val DarkOnSurfaceVariant = Color(0xFF9FB0C0)
 val DarkOutline = Color(0xFF2D3C4B)
 
+// OLED Pure Black Material 3 palette (#000000 true black canvas)
+val OledBackground = Color(0xFF000000)
+val OledSurface = Color(0xFF000000)
+val OledSurfaceContainerLow = Color(0xFF06090D)
+val OledSurfaceContainer = Color(0xFF0B1016)
+val OledSurfaceContainerHigh = Color(0xFF111820)
+val OledSurfaceVariant = Color(0xFF131B24)
+val OledOnBackground = Color(0xFFF0F4F8)
+val OledOnSurfaceVariant = Color(0xFF9EB0C2)
+val OledOutline = Color(0xFF24313E)
+
 // Light fallback Material 3 palette
 val LightBackground = Color(0xFFF5F8FA)
 val LightSurface = Color(0xFFFFFFFF)

@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import com.voltlog.battery.data.model.AppThemeMode
 
 private val FallbackDarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -21,6 +22,26 @@ private val FallbackDarkColorScheme = darkColorScheme(
     onSurface = DarkOnBackground,
     onSurfaceVariant = DarkOnSurfaceVariant,
     outline = DarkOutline
+)
+
+private val OledPureBlackColorScheme = darkColorScheme(
+    primary = DarkPrimary,
+    onPrimary = DarkOnPrimary,
+    secondary = DarkSecondary,
+    background = OledBackground,
+    surface = OledSurface,
+    surfaceDim = OledBackground,
+    surfaceBright = OledSurfaceContainerHigh,
+    surfaceContainerLowest = OledBackground,
+    surfaceContainerLow = OledSurfaceContainerLow,
+    surfaceContainer = OledSurfaceContainer,
+    surfaceContainerHigh = OledSurfaceContainerHigh,
+    surfaceContainerHighest = OledSurfaceVariant,
+    surfaceVariant = OledSurfaceVariant,
+    onBackground = OledOnBackground,
+    onSurface = OledOnBackground,
+    onSurfaceVariant = OledOnSurfaceVariant,
+    outline = OledOutline
 )
 
 private val FallbackLightColorScheme = lightColorScheme(
@@ -38,17 +59,38 @@ private val FallbackLightColorScheme = lightColorScheme(
 
 @Composable
 fun VoltLogTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val systemDark = isSystemInDarkTheme()
+    val context = LocalContext.current
+
+    val colorScheme = when (themeMode) {
+        AppThemeMode.OLED_BLACK -> OledPureBlackColorScheme
+        AppThemeMode.DARK -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(context)
+            } else {
+                FallbackDarkColorScheme
+            }
         }
-        darkTheme -> FallbackDarkColorScheme
-        else -> FallbackLightColorScheme
+        AppThemeMode.LIGHT -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicLightColorScheme(context)
+            } else {
+                FallbackLightColorScheme
+            }
+        }
+        AppThemeMode.SYSTEM -> {
+            when {
+                dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                }
+                systemDark -> FallbackDarkColorScheme
+                else -> FallbackLightColorScheme
+            }
+        }
     }
 
     MaterialTheme(

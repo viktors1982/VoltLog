@@ -257,4 +257,120 @@
     <string name="overnight_lost_charge">Total Lost</string>
     <string name="overnight_wakelock_warning" formatted="false">Deep Sleep below 75% — background wakelocks may be keeping the phone awake.</string>
     <string name="overnight_excellent_note">Healthy overnight standby with strong Deep Sleep efficiency.</string>
+
+    <!-- Since Last Charge (SoT) -->
+    <string name="sot_card_title">Since Last Charge</string>
+    <string name="sot_screen_on">Screen On (SoT)</string>
+    <string name="sot_screen_off">Screen Off</string>
+    <string name="sot_projected">Projected SoT</string>
+    <string name="sot_used_format">%1$d%% → %2$d%% (%3$d%% used)</string>
+    <string name="sot_anchor_charge">Since %1$d%% • %2$s</string>
+    <string name="sot_anchor_manual">Manual reset • %1$s</string>
+    <string name="sot_anchor_tracking">Since start • %1$s</string>
+    <string name="sot_reset_action">Reset</string>
+    <string name="sot_active_idle_rates">Active -%1$.1f%%/h • Idle -%2$.2f%%/h</string>
+    <string name="sot_active_rate_only">Active -%1$.1f%%/h</string>
+    <string name="sot_idle_rate_only">Idle -%1$.2f%%/h</string>
+    <string name="setting_sot_reset_threshold">SoT Reset Threshold</string>
+    <string name="setting_sot_reset_desc">Automatically reset Since Last Charge when unplugging at or above this level</string>
+    <string name="sot_threshold_any_charge" formatted="false">Any +10%</string>
+
+    <!-- Wi-Fi vs 5G vs 4G Drain -->
+    <string name="section_network_drain">Wi-Fi vs 5G vs 4G Drain</string>
+    <string name="network_drain_subtitle">Measured screen-on discharge by active radio (no phone permission)</string>
+    <string name="network_drain_empty">Collect active battery usage on Wi-Fi, 5G, or 4G/LTE with logging enabled to compare modem drain.</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_5g">5G</string>
+    <string name="network_4g">4G / LTE</string>
+    <string name="network_other">2G / 3G</string>
+    <string name="network_offline">Offline</string>
+    <string name="network_unknown">Unknown</string>
+    <string name="network_5g_vs_wifi_more">5G drains +%1$.0f%% more than Wi-Fi</string>
+    <string name="network_5g_vs_wifi_less">5G drains %1$.0f%% less than Wi-Fi</string>
+    <string name="network_5g_vs_4g_more">5G drains +%1$.0f%% more than 4G/LTE</string>
+    <string name="network_5g_vs_4g_less">5G drains %1$.0f%% less than 4G/LTE</string>
+    <string name="network_4g_vs_wifi_more">4G/LTE drains +%1$.0f%% more than Wi-Fi</string>
+    <string name="network_4g_vs_wifi_less">4G/LTE drains %1$.0f%% less than Wi-Fi</string>
+
+    <!-- Dual-Cell Battery Mode -->
+    <string name="setting_dual_cell_mode">Dual-Cell Battery Mode (×2)</string>
+    <string name="setting_dual_cell_desc">Doubles reported mA and mAh for 2S dual-cell phones (OnePlus, OPPO, Realme, Xiaomi Pro/Ultra, ROG Phone)</string>
+    <string name="dual_cell_active_badge">Dual-Cell ×2</string>
+
+    <!-- Charger Benchmark Comparison, Grades & CC/CV Curve -->
+    <string name="benchmark_compare_title">Compare A vs B</string>
+    <string name="benchmark_compare_hint">Select any 2 saved tests below for a head-to-head cable/charger verdict.</string>
+    <string name="benchmark_select_compare">Compare</string>
+    <string name="benchmark_selected_a">Selected A</string>
+    <string name="benchmark_selected_b">Selected B</string>
+    <string name="benchmark_clear_compare">Clear</string>
+    <string name="benchmark_winner_faster">%1$s wins (+%2$.0f%% faster)</string>
+    <string name="benchmark_winner_generic">%1$s wins</string>
+    <string name="benchmark_winner_tie">Essentially tied</string>
+    <string name="benchmark_delta_power">Avg Power Δ</string>
+    <string name="benchmark_delta_current">Avg Current Δ</string>
+    <string name="benchmark_delta_stability">Stability Δ</string>
+    <string name="benchmark_delta_temp">Temp Rise Δ</string>
+    <string name="benchmark_export_csv">Export Benchmarks (CSV)</string>
+    <string name="chart_cc_cv_title" formatted="false">CC/CV Charging Curve (% → W &amp; °C)</string>
+    <string name="chart_cc_cv_subtitle" formatted="false">Green = Power (W) • Amber = Temp (°C) • Dashed = 80% taper</string>
+
+    <!-- Shareable OLED Report Card -->
+    <string name="action_share_report_card">Share Report Card</string>
+    <string name="report_card_badge">BATTERY REPORT</string>
+    <string name="report_card_sot">SCREEN-ON TIME</string>
+    <string name="report_card_screen_off">Screen Off</string>
+    <string name="report_card_active_drain">Active Drain</string>
+    <string name="report_card_overnight">OVERNIGHT STANDBY</string>
+    <string name="report_card_health">BATTERY HEALTH</string>
+    <string name="report_card_cycles">Cycles</string>
+    <string name="report_card_network">RADIO DRAIN (WI-FI VS 5G)</string>
+    <string name="report_card_footer" formatted="false">Measured on-device with VoltLog • 100% Offline</string>
+    <string name="report_card_share_title">Share VoltLog Report Card</string>
+    <string name="report_card_no_data">Record some battery telemetry first to generate a report card.</string>
+
+    <!-- Appearance, Onboarding & Interruption Banner -->
+    <string name="section_appearance">Appearance &amp; Theme</string>
+    <string name="setting_theme_mode">App Theme</string>
+    <string name="theme_system">System (Material You)</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_oled_black">OLED Pure Black</string>
+    <string name="theme_light">Light</string>
+    <string name="onboarding_step_format">Step %1$d of 3</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_step1_title">Welcome to VoltLog</string>
+    <string name="onboarding_step1_desc" formatted="false">100% offline battery telemetry. Confirm your language, OLED theme, and detected hardware profile.</string>
+    <string name="onboarding_step2_title">Zero-WakeLock Background</string>
+    <string name="onboarding_step2_desc">VoltLog stops polling while your screen is off so Android Deep Sleep stays untouched. Allow notifications and Unrestricted mode so Android never stops overnight logs.</string>
+    <string name="onboarding_step3_title">Ready to Monitor</string>
+    <string name="onboarding_step3_desc" formatted="false">Start continuous telemetry logging now and optionally turn on the 80% charge-limit alarm to reduce Li-ion wear.</string>
+    <string name="onboarding_grant_notif">Allow Notifications</string>
+    <string name="onboarding_notif_granted">Notifications allowed</string>
+    <string name="onboarding_battery_unrestricted">Unrestricted active</string>
+    <string name="onboarding_enable_80_alarm" formatted="false">Enable 80% Charge Limit Alarm</string>
+    <string name="onboarding_start_and_finish">Start Monitoring</string>
+    <string name="onboarding_finish_later">Explore first</string>
+    <string name="setting_replay_onboarding">Open Setup Guide</string>
+    <string name="banner_interruption_title">Background logging interrupted</string>
+    <string name="banner_interruption_desc">Android paused background monitoring after a restart or update. Tap Resume to continue continuous logging.</string>
+    <string name="banner_interruption_resumed_desc">Monitoring was paused by Android after a restart or update (%1$s) and has now resumed.</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="notif_boot_resume_title">VoltLog monitoring paused after restart</string>
+    <string name="notif_boot_resume_body">Tap to resume continuous battery logging.</string>
+
+    <!-- Android 16/17 Live Updates & Floating HUD -->
+    <string name="notif_live_charging_channel_name">Live Charging Progress (Android 16+)</string>
+    <string name="notif_live_charging_channel_desc">Segmented CC/CV live charging progress bar on lock screen and status bar.</string>
+    <string name="notif_action_hide_hud">Hide HUD</string>
+    <string name="setting_live_charging_updates">Android 16/17 Live Charging Progress</string>
+    <string name="setting_live_charging_desc" formatted="false">Shows a segmented 0–80% / 80–100% live charging bar on the lock screen and status bar chip</string>
+    <string name="setting_live_charging_promo_settings">Allow Live Updates in System Settings</string>
+    <string name="setting_floating_hud">Floating Power &amp; Temp HUD</string>
+    <string name="setting_floating_hud_desc">Opt-in compact translucent overlay (W &amp; °C) above games or camera. Hides automatically when screen is off.</string>
+    <string name="setting_floating_hud_passthrough">Click-through mode (games/camera)</string>
+    <string name="setting_floating_hud_passthrough_desc">Passes all touches through the HUD. Turn off anytime from the notification Hide HUD button.</string>
+    <string name="setting_floating_hud_permission">Grant Overlay Permission</string>
 </resources>

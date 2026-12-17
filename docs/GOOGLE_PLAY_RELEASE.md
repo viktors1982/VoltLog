@@ -38,11 +38,18 @@ When Play Console asks for a justification for `FOREGROUND_SERVICE_SPECIAL_USE` 
 
 ---
 
-## 3. Optional `PACKAGE_USAGE_STATS` & `BATTERY_STATS` Declarations
+## 3. Optional `PACKAGE_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, `POST_PROMOTED_NOTIFICATIONS` & `BATTERY_STATS` Declarations
 
+- **`ACCESS_NETWORK_STATE`:** Normal permission; requires no runtime prompt or Play Console declaration. Used solely on-device with Android 12+ `TelephonyDisplayInfo` (without `READ_PHONE_STATE`) to aggregate Wi-Fi vs 5G vs 4G/LTE battery drain.
+- **`POST_PROMOTED_NOTIFICATIONS`:** Android 16+ (API 36) Live Updates permission enabling the segmented `Notification.ProgressStyle` charging bar (`0–80%` fast charge / `80–100%` CC/CV taper) while charging. Users can enable/disable it in Settings or Android System Notification Promotion Settings.
+- **`SYSTEM_ALERT_WINDOW` (Opt-in Floating Power & Temp HUD):** Strictly disabled by default. Only requested when the user explicitly toggles **Floating Power & Temp HUD** in *Settings → Status Bar & Surfaces*, opening Android's *Display over other apps* screen (`ACTION_MANAGE_OVERLAY_PERMISSION`). Displays a small translucent power & temperature pill (`W / °C`), supports click-through (`FLAG_NOT_TOUCHABLE`), hides automatically when the screen turns off, and provides a one-tap **Hide HUD** action in the ongoing notification.
+  - **Screen recording demo checklist if requested by Play Console:**
+    1. Open *Settings → Status Bar & Surfaces* → toggle **Floating Power & Temp HUD** → grant *Display over other apps*.
+    2. Show compact translucent `W • °C` overlay updating over another app and optional click-through mode.
+    3. Pull down the notification shade and tap **Hide HUD** to dismiss it immediately.
 - **`PACKAGE_USAGE_STATS`:** Used **strictly on-device** and **disabled by default**. Users must explicitly tap **Enable Usage Access** inside *Analytics → App Battery Usage* to open Android System Settings (`ACTION_USAGE_ACCESS_SETTINGS`).
 - **`BATTERY_STATS`:** Protected development permission (`signature|privileged|development`); never automatically granted on Google Play installs. Declared only so power users can optionally unlock Android 14+ HAL manufacturing/first-usage dates via `adb shell pm grant com.voltlog.battery android.permission.BATTERY_STATS`.
-- All core features (Live Telemetry, Alerts, Health & Wear, Charger Benchmark, Widgets, Tile, Overnight Scorecard, Export) work completely without either permission.
+- All core features (Live Telemetry, SoT Since Last Charge, Wi-Fi vs 5G vs 4G Drain, Dual-Cell Mode, Alerts, Health & Wear, Charger Benchmark A vs B & CC/CV Curve, Shareable OLED Report Card, Widgets, Tile, Overnight Scorecard, Export) work completely without optional permissions.
 
 ---
 

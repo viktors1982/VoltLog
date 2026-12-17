@@ -43,12 +43,14 @@ import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.ui.components.ChartCardContainer
+import com.voltlog.battery.ui.components.ChargingCurveChart
 import com.voltlog.battery.ui.components.CurrentOrPowerHistoryChart
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
+import com.voltlog.battery.ui.components.buildChargingCurvePoints
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
 import com.voltlog.battery.ui.theme.ChargingGreen
@@ -115,6 +117,13 @@ fun SessionDetailScreen(
 
         val accent = FormatUtils.modeColor(session.mode)
         val deltaPrefix = if (metrics.levelDelta > 0) "+" else ""
+        val chargingCurvePoints = remember(session.mode, state.chartSamples) {
+            if (session.mode == SessionMode.CHARGING) {
+                buildChargingCurvePoints(state.chartSamples)
+            } else {
+                emptyList()
+            }
+        }
 
         LazyColumn(
             modifier = Modifier
@@ -215,6 +224,17 @@ fun SessionDetailScreen(
                             label = stringResource(R.string.label_samples),
                             value = session.sampleCount.toString()
                         )
+                    }
+                }
+            }
+
+            if (chargingCurvePoints.size >= 2) {
+                item {
+                    ChartCardContainer(
+                        title = stringResource(R.string.chart_cc_cv_title),
+                        subtitle = stringResource(R.string.chart_cc_cv_subtitle)
+                    ) {
+                        ChargingCurveChart(samples = state.chartSamples)
                     }
                 }
             }

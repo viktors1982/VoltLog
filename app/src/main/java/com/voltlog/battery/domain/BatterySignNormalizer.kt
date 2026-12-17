@@ -30,9 +30,16 @@ object BatterySignNormalizer {
 
     private const val CALIBRATION_THRESHOLD_UA = 20_000L // 20 mA noise floor
     private const val CALIBRATION_THRESHOLD_MA = 20L
+    private const val DUAL_CELL_FULL_PACK_VOLTAGE_MV = 6_500
 
     fun isValidRawCurrent(raw: Int): Boolean {
         return raw != Int.MIN_VALUE && raw != Int.MAX_VALUE
+    }
+
+    fun normalizeChargeCounterUah(rawChargeCounter: Int, dualCellMode: Boolean = false): Long? {
+        if (rawChargeCounter !in 1 until Int.MAX_VALUE) return null
+        val base = rawChargeCounter.toLong()
+        return if (dualCellMode) base * 2L else base
     }
 
     fun normalizeVoltageMv(rawVoltage: Int): Int {
@@ -52,7 +59,8 @@ object BatterySignNormalizer {
         voltageMvRaw: Int,
         signMode: CurrentSignMode,
         persistedPolarity: DetectedPolarity,
-        unitMode: CurrentUnitMode
+        unitMode: CurrentUnitMode,
+        dualCellMode: Boolean = false
     ): NormalizedCurrentResult {
         val validNow = isValidRawCurrent(rawCurrentNow)
         val validAvg = isValidRawCurrent(rawCurrentAvg)
@@ -78,21 +86,34 @@ object BatterySignNormalizer {
             CurrentSignMode.AUTO -> updatedPolarity
         }
 
-        val currentNowMa = if (validNow) {
+        val cellMultiplier = if (dualCellMode) 2.0 else 1.0
+
+        val baseCurrentNowMa = if (validNow) {
             applyPolarityAndUnit(rawCurrentNow, effectivePolarity, chargeStatus, plugType, unitMode)
         } else {
             null
         }
+        val currentNowMa = baseCurrentNowMa?.times(cellMultiplier)
 
-        val currentAvgMa = if (validAvg) {
+        val baseCurrentAvgMa = if (validAvg) {
             applyPolarityAndUnit(rawCurrentAvg, effectivePolarity, chargeStatus, plugType, unitMode)
         } else {
             null
         }
+        val currentAvgMa = baseCurrentAvgMa?.times(cellMultiplier)
 
         val voltageMv = normalizeVoltageMv(voltageMvRaw)
-        val powerMw = if (currentNowMa != null && voltageMv > 0) {
-            currentNowMa * (voltageMv / 1000.0)
+        // Standard 2S dual-cell OEM kernels report halved single-cell voltage (~3.8–4.4V), so
+        // multiplying current by 2 yields true total pack power (2 * I_cell * V_cell).
+        // If a kernel already reports true 2S pack voltage (>= 6.5V), use unmultiplied series current
+        // (I_series * V_pack) so total power is never double-counted.
+        val powerCurrentMa = if (dualCellMode && voltageMv >= DUAL_CELL_FULL_PACK_VOLTAGE_MV) {
+            baseCurrentNowMa
+        } else {
+            currentNowMa
+        }
+        val powerMw = if (powerCurrentMa != null && voltageMv > 0) {
+            powerCurrentMa * (voltageMv / 1000.0)
         } else {
             null
         }

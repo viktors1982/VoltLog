@@ -16,9 +16,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -30,11 +34,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogContainer
+import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.ui.analytics.AnalyticsScreen
 import com.voltlog.battery.ui.analytics.AnalyticsViewModel
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
 import com.voltlog.battery.ui.dashboard.DashboardScreen
 import com.voltlog.battery.ui.dashboard.DashboardViewModel
+import com.voltlog.battery.ui.onboarding.OnboardingSheet
 import com.voltlog.battery.ui.sessions.SessionDetailScreen
 import com.voltlog.battery.ui.sessions.SessionsScreen
 import com.voltlog.battery.ui.sessions.SessionsViewModel
@@ -79,6 +85,10 @@ fun VoltLogNavHost(container: VoltLogContainer) {
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(container)
     )
+    // Null initial value avoids flashing onboarding before DataStore emits persisted settings.
+    val loadedSettings by container.settingsRepository.settingsFlow
+        .collectAsStateWithLifecycle(initialValue = null)
+    var manualShowOnboarding by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         bottomBar = {
@@ -151,8 +161,20 @@ fun VoltLogNavHost(container: VoltLogContainer) {
                 )
             }
             composable(TopLevelDestination.SETTINGS.route) {
-                SettingsScreen(viewModel = settingsViewModel)
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onReplayOnboarding = { manualShowOnboarding = true }
+                )
             }
         }
+    }
+
+    val currentSettings = loadedSettings
+    if (manualShowOnboarding || (currentSettings != null && !currentSettings.onboardingCompleted)) {
+        OnboardingSheet(
+            container = container,
+            settings = currentSettings ?: VoltLogSettings(),
+            onDismiss = { manualShowOnboarding = false }
+        )
     }
 }

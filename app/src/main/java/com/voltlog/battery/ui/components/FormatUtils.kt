@@ -4,11 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.voltlog.battery.R
+import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.DetectedPolarity
+import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.BenchmarkGrade
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.OvernightGrade
 import com.voltlog.battery.ui.theme.ChargingGreen
@@ -147,6 +150,17 @@ object FormatUtils {
         return String.format(Locale.getDefault(), "%s%.1f °C", sign, clean)
     }
 
+    fun formatDeviceName(manufacturer: String?, model: String?): String {
+        val mfr = manufacturer.orEmpty().trim()
+        val mdl = model.orEmpty().trim()
+        return when {
+            mdl.isEmpty() -> mfr.ifEmpty { "Android Device" }
+            mfr.isEmpty() -> mdl
+            mdl.startsWith(mfr, ignoreCase = true) -> mdl
+            else -> "$mfr $mdl"
+        }
+    }
+
     fun thermalColor(state: ThermalState): Color = when (state) {
         ThermalState.NONE, ThermalState.LIGHT, ThermalState.UNKNOWN -> ChargingGreen
         ThermalState.MODERATE -> TempAmber
@@ -160,6 +174,23 @@ object FormatUtils {
         OvernightGrade.B -> IdleIndigo
         OvernightGrade.C -> TempAmber
         OvernightGrade.D -> TempHotRed
+    }
+
+    fun benchmarkGradeColor(grade: BenchmarkGrade): Color = when (grade) {
+        BenchmarkGrade.A_PLUS -> ChargingGreen
+        BenchmarkGrade.A -> FullTeal
+        BenchmarkGrade.B -> IdleIndigo
+        BenchmarkGrade.C -> TempAmber
+        BenchmarkGrade.D -> TempHotRed
+    }
+
+    fun networkTypeColor(type: NetworkTransportType): Color = when (type) {
+        NetworkTransportType.WIFI -> ChargingGreen
+        NetworkTransportType.MOBILE_5G -> DischargingCoral
+        NetworkTransportType.MOBILE_4G -> IdleIndigo
+        NetworkTransportType.MOBILE_OTHER -> TempAmber
+        NetworkTransportType.OFFLINE -> FullTeal
+        NetworkTransportType.UNKNOWN -> FullTeal
     }
 
     fun modeColor(mode: SessionMode): Color = when (mode) {
@@ -219,4 +250,22 @@ fun healthConfidenceLabel(confidence: HealthConfidence): String = when (confiden
     HealthConfidence.LOW -> stringResource(R.string.health_confidence_low)
     HealthConfidence.MEDIUM -> stringResource(R.string.health_confidence_medium)
     HealthConfidence.HIGH -> stringResource(R.string.health_confidence_high)
+}
+
+@Composable
+fun networkTypeLabel(type: NetworkTransportType): String = when (type) {
+    NetworkTransportType.WIFI -> stringResource(R.string.network_wifi)
+    NetworkTransportType.MOBILE_5G -> stringResource(R.string.network_5g)
+    NetworkTransportType.MOBILE_4G -> stringResource(R.string.network_4g)
+    NetworkTransportType.MOBILE_OTHER -> stringResource(R.string.network_other)
+    NetworkTransportType.OFFLINE -> stringResource(R.string.network_offline)
+    NetworkTransportType.UNKNOWN -> stringResource(R.string.network_unknown)
+}
+
+@Composable
+fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
+    AppThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+    AppThemeMode.DARK -> stringResource(R.string.theme_dark)
+    AppThemeMode.OLED_BLACK -> stringResource(R.string.theme_oled_black)
+    AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
 }

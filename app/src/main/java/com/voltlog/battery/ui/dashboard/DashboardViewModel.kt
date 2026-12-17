@@ -1,6 +1,7 @@
 package com.voltlog.battery.ui.dashboard
 
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -13,14 +14,35 @@ import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryEtaEstimate
+import com.voltlog.battery.domain.BatteryHealthEstimator
+import com.voltlog.battery.domain.NetworkDrainAnalyzer
+import com.voltlog.battery.domain.OvernightStandbyEvaluator
+import com.voltlog.battery.domain.SinceLastChargeCalculator
+import com.voltlog.battery.domain.SinceLastChargeStats
 import com.voltlog.battery.monitor.BatteryMonitorService
+import com.voltlog.battery.ui.share.BatteryReportCardRenderer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+sealed interface ReportCardShareEvent {
+    data class LaunchShare(val intent: Intent) : ReportCardShareEvent
+    data object NoData : ReportCardShareEvent
+    data class Error(val message: String) : ReportCardShareEvent
+}
 
 data class DashboardUiState(
     val reading: LiveBatteryReading? = null,
@@ -30,13 +52,17 @@ data class DashboardUiState(
     val rollingAvgCurrentMa: Double? = null,
     val liveRatePercentPerHour: Double? = null,
     val estimatedCapacityMah: Double? = null,
-    val eta: BatteryEtaEstimate = BatteryEtaEstimate(null, null, null)
+    val eta: BatteryEtaEstimate = BatteryEtaEstimate(null, null, null),
+    val sinceLastCharge: SinceLastChargeStats? = null
 )
 
 class DashboardViewModel(
     private val batteryRepository: BatteryRepository,
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
+
+    private val _shareEvents = MutableSharedFlow<ReportCardShareEvent>(extraBufferCapacity = 1)
+    val shareEvents: SharedFlow<ReportCardShareEvent> = _shareEvents.asSharedFlow()
 
     /**
      * Cold polling flow active ONLY while DashboardScreen is visible (STARTED lifecycle),
@@ -50,7 +76,7 @@ class DashboardViewModel(
         }
     }
 
-    val uiState: StateFlow<DashboardUiState> = combine(
+    private val coreLiveFlow = combine(
         livePreviewTicker,
         batteryRepository.liveReading,
         batteryRepository.liveBuffer,
@@ -109,6 +135,54 @@ class DashboardViewModel(
             estimatedCapacityMah = estimatedCap,
             eta = eta
         )
+    }
+
+    private data class SotSettingsKey(
+        val resetThresholdPercent: Int,
+        val manualResetTimestampMs: Long,
+        val manualResetLevelPercent: Int,
+        val designCapacityMah: Int
+    )
+
+    private data class SotLiveKey(
+        val levelPercent: Int,
+        val mode: com.voltlog.battery.data.model.SessionMode,
+        val timestampMs: Long
+    )
+
+    private val sotStatsFlow = combine(
+        batteryRepository.observeSessions(limit = SOT_SESSION_WINDOW_LIMIT),
+        settingsRepository.settingsFlow
+            .map {
+                SotSettingsKey(
+                    resetThresholdPercent = it.sotResetThresholdPercent,
+                    manualResetTimestampMs = it.sotManualResetTimestampMs,
+                    manualResetLevelPercent = it.sotManualResetLevelPercent,
+                    designCapacityMah = it.designCapacityMah
+                )
+            }
+            .distinctUntilChanged(),
+        batteryRepository.liveReading
+            .map { r -> r?.let { SotLiveKey(it.levelPercent, it.mode, it.timestampMs) } }
+            .distinctUntilChanged { old, new ->
+                old?.levelPercent == new?.levelPercent && old?.mode == new?.mode
+            }
+    ) { recentSessions, settingsKey, _ ->
+        SinceLastChargeCalculator.compute(
+            sessions = recentSessions,
+            resetThresholdPercent = settingsKey.resetThresholdPercent,
+            manualResetTimestampMs = settingsKey.manualResetTimestampMs,
+            designCapacityMah = settingsKey.designCapacityMah,
+            liveReading = batteryRepository.liveReading.value,
+            manualResetLevelPercent = settingsKey.manualResetLevelPercent
+        )
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<DashboardUiState> = combine(
+        coreLiveFlow,
+        sotStatsFlow
+    ) { base, sot ->
+        base.copy(sinceLastCharge = sot)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(2_000L),
@@ -121,9 +195,26 @@ class DashboardViewModel(
         }
     }
 
+    fun resetSinceLastCharge() {
+        viewModelScope.launch {
+            val currentLevel = batteryRepository.liveReading.value?.levelPercent ?: -1
+            settingsRepository.setSotManualResetTimestampMs(
+                timestampMs = System.currentTimeMillis(),
+                levelPercent = currentLevel
+            )
+        }
+    }
+
+    fun dismissInterruptionBanner() {
+        viewModelScope.launch {
+            settingsRepository.setLastInterruptionTimestampMs(0L)
+        }
+    }
+
     fun stopMonitoring(context: Context) {
         viewModelScope.launch {
             settingsRepository.setMonitoringEnabled(false)
+            settingsRepository.setLastInterruptionTimestampMs(0L)
             val stoppedViaService = BatteryMonitorService.stop(context)
             if (!stoppedViaService) {
                 runCatching { batteryRepository.closeActiveSession() }
@@ -132,8 +223,59 @@ class DashboardViewModel(
         }
     }
 
+    fun shareReportCard(context: Context) {
+        viewModelScope.launch {
+            try {
+                val state = uiState.value
+                val chargingSessions = batteryRepository.observeChargingSessions(limit = 500).first()
+                val idleSessions = batteryRepository.observeRecentCompletedIdleSessions(limit = 20).first()
+                val healthReport = BatteryHealthEstimator.estimate(
+                    sessions = chargingSessions,
+                    designCapacityMah = state.settings.designCapacityMah
+                )
+                val overnight = OvernightStandbyEvaluator.findLatestScorecard(
+                    sessions = idleSessions,
+                    designCapacityMah = state.settings.designCapacityMah
+                )
+                val sevenDaysAgo = System.currentTimeMillis() - (7L * 24L * 3_600_000L)
+                val networkSamples = batteryRepository.getNetworkDischargeSamplesSince(sevenDaysAgo)
+                val networkComparison = NetworkDrainAnalyzer.analyze(
+                    samples = networkSamples,
+                    designCapacityMah = state.settings.designCapacityMah
+                )
+
+                val hasAnything = state.sinceLastCharge != null ||
+                    overnight != null ||
+                    healthReport.measuredFullCapacityMah != null ||
+                    networkComparison.buckets.isNotEmpty()
+                if (!hasAnything) {
+                    _shareEvents.emit(ReportCardShareEvent.NoData)
+                    return@launch
+                }
+
+                val cardData = BatteryReportCardRenderer.buildData(
+                    context = context,
+                    sinceLastCharge = state.sinceLastCharge,
+                    overnight = overnight,
+                    healthReport = healthReport,
+                    networkComparison = networkComparison,
+                    designCapacityMah = state.settings.designCapacityMah,
+                    hardwareCycleCount = state.reading?.cycleCount
+                )
+                val file = BatteryReportCardRenderer.renderAndSavePng(context, cardData)
+                val intent = BatteryReportCardRenderer.createShareIntent(context, file)
+                _shareEvents.emit(ReportCardShareEvent.LaunchShare(intent))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _shareEvents.emit(ReportCardShareEvent.Error(t.message ?: "Error"))
+            }
+        }
+    }
+
     companion object {
         private const val UI_LIVE_POLL_MS = 1_500L
+        private const val SOT_SESSION_WINDOW_LIMIT = 1_000
 
         fun factory(container: VoltLogContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

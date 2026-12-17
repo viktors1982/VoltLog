@@ -82,3 +82,19 @@ enum class StatusIconMode {
     POWER_W,
     TEMPERATURE_C
 }
+
+enum class NetworkTransportType {
+    WIFI,
+    MOBILE_5G,
+    MOBILE_4G,
+    MOBILE_OTHER,
+    OFFLINE,
+    UNKNOWN
+}
+
+enum class AppThemeMode {
+    SYSTEM,
+    DARK,
+    OLED_BLACK,
+    LIGHT
+}

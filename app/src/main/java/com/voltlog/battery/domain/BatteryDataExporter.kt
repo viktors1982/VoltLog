@@ -2,6 +2,7 @@ package com.voltlog.battery.domain
 
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.local.BatterySessionEntity
+import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.SessionMode
 import java.time.Instant
 import java.util.Locale
@@ -26,13 +27,19 @@ object BatteryDataExporter {
     private const val SAMPLES_CSV_HEADER =
         "timestamp_iso,timestamp_ms,elapsed_realtime_ms,uptime_ms,session_id,mode,level_pct," +
             "current_now_ma,current_avg_ma,power_mw,voltage_mv,temp_c,charge_counter_mah," +
-            "plug_type,charge_status,health,screen_on,power_save,cycle_count,raw_current_now"
+            "plug_type,charge_status,health,screen_on,power_save,cycle_count,raw_current_now,network_type"
 
     private const val SESSIONS_CSV_HEADER =
         "session_id,mode,plug_type,is_active,start_iso,end_iso,duration_sec,awake_sec," +
             "deep_sleep_sec,deep_sleep_pct,start_level_pct,end_level_pct,level_delta_pct," +
             "charge_delta_mah,rate_pct_per_hour,avg_current_ma,peak_abs_current_ma," +
             "avg_power_w,peak_abs_power_w,avg_temp_c,max_temp_c,min_voltage_mv,max_voltage_mv,sample_count"
+
+    private const val BENCHMARKS_CSV_HEADER =
+        "benchmark_id,label,plug_type,timestamp_iso,timestamp_ms,duration_sec," +
+            "start_level_pct,end_level_pct,avg_current_ma,peak_current_ma," +
+            "avg_power_w,peak_power_w,min_voltage_mv,max_voltage_mv," +
+            "start_temp_c,end_temp_c,temp_delta_c,stability_pct,grade,sample_count"
 
     fun writeSamplesCsvHeader(out: Appendable) {
         out.append(SAMPLES_CSV_HEADER).append('\n')
@@ -59,7 +66,8 @@ object BatteryDataExporter {
             out.append(s.isScreenOn.toString()).append(',')
             out.append(s.isPowerSaveMode.toString()).append(',')
             out.append(s.cycleCount?.toString().orEmpty()).append(',')
-            out.append(s.rawCurrentNow?.toString().orEmpty())
+            out.append(s.rawCurrentNow?.toString().orEmpty()).append(',')
+            out.append(csvField(s.networkType.name))
             out.append('\n')
         }
     }
@@ -159,11 +167,69 @@ object BatteryDataExporter {
         return sb.toString()
     }
 
+    fun writeBenchmarksCsvHeader(out: Appendable) {
+        out.append(BENCHMARKS_CSV_HEADER).append('\n')
+    }
+
+    fun writeBenchmarksCsvRows(out: Appendable, benchmarks: Iterable<ChargerBenchmarkEntity>) {
+        for (b in benchmarks) {
+            val grade = ChargerBenchmarkEngine.computeGrade(b)
+            out.append(b.id.toString()).append(',')
+            out.append(csvField(b.label)).append(',')
+            out.append(csvField(b.plugType.name)).append(',')
+            out.append(csvField(Instant.ofEpochMilli(b.timestampMs).toString())).append(',')
+            out.append(b.timestampMs.toString()).append(',')
+            out.append(b.durationSec.toString()).append(',')
+            out.append(b.startLevelPercent.toString()).append(',')
+            out.append(b.endLevelPercent.toString()).append(',')
+            out.append(fmtDouble(b.avgCurrentMa, 2)).append(',')
+            out.append(fmtDouble(b.peakCurrentMa, 2)).append(',')
+            out.append(fmtDouble(b.avgPowerW, 3)).append(',')
+            out.append(fmtDouble(b.peakPowerW, 3)).append(',')
+            out.append(b.minVoltageMv.toString()).append(',')
+            out.append(b.maxVoltageMv.toString()).append(',')
+            out.append(fmtDouble(b.startTempC, 1)).append(',')
+            out.append(fmtDouble(b.endTempC, 1)).append(',')
+            out.append(fmtDouble(b.tempDeltaC, 2)).append(',')
+            out.append(fmtDouble(b.stabilityPercent, 2)).append(',')
+            out.append(csvField(grade.badge)).append(',')
+            out.append(b.sampleCount.toString())
+            out.append('\n')
+        }
+    }
+
+    suspend fun writeBenchmarksCsvPaged(
+        out: Appendable,
+        fetchNextPage: suspend (afterId: Long) -> List<ChargerBenchmarkEntity>
+    ): Int {
+        writeBenchmarksCsvHeader(out)
+        var afterId = 0L
+        var total = 0
+        while (true) {
+            val page = fetchNextPage(afterId)
+            if (page.isEmpty()) break
+            writeBenchmarksCsvRows(out, page)
+            total += page.size
+            val nextAfterId = page.last().id
+            if (nextAfterId <= afterId) break
+            afterId = nextAfterId
+        }
+        return total
+    }
+
+    fun exportBenchmarksCsv(benchmarks: List<ChargerBenchmarkEntity>): String {
+        val sb = StringBuilder(benchmarks.size * 160 + 256)
+        writeBenchmarksCsvHeader(sb)
+        writeBenchmarksCsvRows(sb, benchmarks)
+        return sb.toString()
+    }
+
     fun writeJson(
         out: Appendable,
         sessions: Iterable<BatterySessionEntity>,
         samples: Iterable<BatterySampleEntity>,
-        deviceInfo: ExportDeviceInfo
+        deviceInfo: ExportDeviceInfo,
+        benchmarks: Iterable<ChargerBenchmarkEntity> = emptyList()
     ) {
         writeJsonHeader(out, deviceInfo)
 
@@ -193,6 +259,20 @@ object BatteryDataExporter {
             out.append('\n')
         }
 
+        writeJsonBenchmarksStart(out)
+
+        var firstBenchmark = true
+        for (benchmark in benchmarks) {
+            if (!firstBenchmark) {
+                out.append(",\n")
+            }
+            firstBenchmark = false
+            writeBenchmarkJsonObject(out, benchmark)
+        }
+        if (!firstBenchmark) {
+            out.append('\n')
+        }
+
         writeJsonFooter(out)
     }
 
@@ -200,7 +280,8 @@ object BatteryDataExporter {
         out: Appendable,
         deviceInfo: ExportDeviceInfo,
         fetchNextSessionPage: suspend (afterId: Long) -> List<BatterySessionEntity>,
-        fetchNextSamplePage: suspend (afterId: Long) -> List<BatterySampleEntity>
+        fetchNextSamplePage: suspend (afterId: Long) -> List<BatterySampleEntity>,
+        fetchNextBenchmarkPage: (suspend (afterId: Long) -> List<ChargerBenchmarkEntity>)? = null
     ) {
         writeJsonHeader(out, deviceInfo)
 
@@ -246,16 +327,41 @@ object BatteryDataExporter {
             out.append('\n')
         }
 
+        writeJsonBenchmarksStart(out)
+
+        if (fetchNextBenchmarkPage != null) {
+            var benchmarkAfterId = 0L
+            var firstBenchmark = true
+            while (true) {
+                val page = fetchNextBenchmarkPage(benchmarkAfterId)
+                if (page.isEmpty()) break
+                for (benchmark in page) {
+                    if (!firstBenchmark) {
+                        out.append(",\n")
+                    }
+                    firstBenchmark = false
+                    writeBenchmarkJsonObject(out, benchmark)
+                }
+                val nextAfterId = page.last().id
+                if (nextAfterId <= benchmarkAfterId) break
+                benchmarkAfterId = nextAfterId
+            }
+            if (!firstBenchmark) {
+                out.append('\n')
+            }
+        }
+
         writeJsonFooter(out)
     }
 
     fun exportJson(
         sessions: List<BatterySessionEntity>,
         samples: List<BatterySampleEntity>,
-        deviceInfo: ExportDeviceInfo
+        deviceInfo: ExportDeviceInfo,
+        benchmarks: List<ChargerBenchmarkEntity> = emptyList()
     ): String {
-        val sb = StringBuilder(sessions.size * 256 + samples.size * 220 + 512)
-        writeJson(sb, sessions, samples, deviceInfo)
+        val sb = StringBuilder(sessions.size * 256 + samples.size * 220 + benchmarks.size * 220 + 512)
+        writeJson(sb, sessions, samples, deviceInfo, benchmarks)
         return sb.toString()
     }
 
@@ -325,7 +431,38 @@ object BatteryDataExporter {
         out.append("\"chargeCounterUah\":").append(jsonNumber(s.chargeCounterUah)).append(',')
         out.append("\"plug\":").append(jsonString(s.plugType.name)).append(',')
         out.append("\"screenOn\":").append(s.isScreenOn.toString()).append(',')
-        out.append("\"rawCurrent\":").append(jsonNumber(s.rawCurrentNow?.toLong()))
+        out.append("\"rawCurrent\":").append(jsonNumber(s.rawCurrentNow?.toLong())).append(',')
+        out.append("\"networkType\":").append(jsonString(s.networkType.name))
+        out.append("}")
+    }
+
+    private fun writeJsonBenchmarksStart(out: Appendable) {
+        out.append("  ],\n")
+        out.append("  \"benchmarks\": [\n")
+    }
+
+    private fun writeBenchmarkJsonObject(out: Appendable, b: ChargerBenchmarkEntity) {
+        val grade = ChargerBenchmarkEngine.computeGrade(b)
+        out.append("    {")
+        out.append("\"id\":").append(b.id.toString()).append(',')
+        out.append("\"label\":").append(jsonString(b.label)).append(',')
+        out.append("\"plugType\":").append(jsonString(b.plugType.name)).append(',')
+        out.append("\"timestampMs\":").append(b.timestampMs.toString()).append(',')
+        out.append("\"durationSec\":").append(b.durationSec.toString()).append(',')
+        out.append("\"startLevel\":").append(b.startLevelPercent.toString()).append(',')
+        out.append("\"endLevel\":").append(b.endLevelPercent.toString()).append(',')
+        out.append("\"avgCurrentMa\":").append(jsonDouble(b.avgCurrentMa, 2)).append(',')
+        out.append("\"peakCurrentMa\":").append(jsonDouble(b.peakCurrentMa, 2)).append(',')
+        out.append("\"avgPowerW\":").append(jsonDouble(b.avgPowerW, 3)).append(',')
+        out.append("\"peakPowerW\":").append(jsonDouble(b.peakPowerW, 3)).append(',')
+        out.append("\"minVoltageMv\":").append(b.minVoltageMv.toString()).append(',')
+        out.append("\"maxVoltageMv\":").append(b.maxVoltageMv.toString()).append(',')
+        out.append("\"startTempC\":").append(jsonDouble(b.startTempC, 1)).append(',')
+        out.append("\"endTempC\":").append(jsonDouble(b.endTempC, 1)).append(',')
+        out.append("\"tempDeltaC\":").append(jsonDouble(b.tempDeltaC, 2)).append(',')
+        out.append("\"stabilityPct\":").append(jsonDouble(b.stabilityPercent, 2)).append(',')
+        out.append("\"grade\":").append(jsonString(grade.badge)).append(',')
+        out.append("\"sampleCount\":").append(b.sampleCount.toString())
         out.append("}")
     }
 

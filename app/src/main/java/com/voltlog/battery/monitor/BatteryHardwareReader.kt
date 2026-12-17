@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.LiveBatteryReading
+import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.data.prefs.VoltLogSettings
@@ -35,7 +36,10 @@ data class PrivilegedBatteryInfo(
  * ACTION_BATTERY_CHANGED intent, PowerManager (including thermal status & headroom),
  * and monotonic system clocks.
  */
-class BatteryHardwareReader(private val context: Context) {
+class BatteryHardwareReader(
+    private val context: Context,
+    private val networkTypeMonitor: NetworkTypeMonitor? = null
+) {
 
     private val batteryManager: BatteryManager =
         context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -91,11 +95,14 @@ class BatteryHardwareReader(private val context: Context) {
         val rawCurrentAvg = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
 
         val rawChargeCounter = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-        val chargeCounterUah = if (rawChargeCounter in 1 until Int.MAX_VALUE) {
-            rawChargeCounter.toLong()
-        } else {
-            null
-        }
+        val rawChargeCounterUah = BatterySignNormalizer.normalizeChargeCounterUah(
+            rawChargeCounter = rawChargeCounter,
+            dualCellMode = false
+        )
+        val chargeCounterUah = BatterySignNormalizer.normalizeChargeCounterUah(
+            rawChargeCounter = rawChargeCounter,
+            dualCellMode = settings.dualCellMode
+        )
 
         val cycleCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && batteryIntent != null) {
             val cycles = batteryIntent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
@@ -109,6 +116,7 @@ class BatteryHardwareReader(private val context: Context) {
 
         val thermalState = readThermalState()
         val thermalHeadroom = readThermalHeadroomCached(elapsedRealtimeMs)
+        val networkType = networkTypeMonitor?.currentNetworkType() ?: NetworkTransportType.UNKNOWN
 
         val normalized = BatterySignNormalizer.normalize(
             rawCurrentNow = rawCurrentNow,
@@ -118,7 +126,8 @@ class BatteryHardwareReader(private val context: Context) {
             voltageMvRaw = voltageRaw,
             signMode = settings.signMode,
             persistedPolarity = settings.detectedPolarity,
-            unitMode = settings.unitMode
+            unitMode = settings.unitMode,
+            dualCellMode = settings.dualCellMode
         )
 
         val mode = SessionClassifier.determineMode(
@@ -150,7 +159,9 @@ class BatteryHardwareReader(private val context: Context) {
             rawCurrentAvg = rawCurrentAvg.takeIf { BatterySignNormalizer.isValidRawCurrent(it) },
             detectedPolarity = normalized.updatedPolarity,
             thermalState = thermalState,
-            thermalHeadroom = thermalHeadroom
+            thermalHeadroom = thermalHeadroom,
+            networkType = networkType,
+            rawChargeCounterUah = rawChargeCounterUah
         )
     }
 

@@ -1,5 +1,6 @@
 package com.voltlog.battery.data.local
 
+import android.database.Cursor
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -7,6 +8,7 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.ResultSet
 
 /**
  * Verifies VoltLogDatabase.MIGRATION_1_2 against a real in-memory SQLite engine:
@@ -157,6 +159,88 @@ class VoltLogMigrationTest {
         }
     }
 
+    @Test
+    fun migration1To2To3_chainedMigrationPreservesDataAndAddsNetworkTypeColumn() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_samples` (
+                        `sessionId`, `timestampMs`, `elapsedRealtimeMs`, `uptimeMs`, `mode`,
+                        `levelPercent`, `currentNowMa`, `currentAvgMa`, `powerMw`, `voltageMv`,
+                        `temperatureTenthsC`, `chargeCounterUah`, `plugType`, `chargeStatus`,
+                        `health`, `isScreenOn`, `isPowerSaveMode`, `cycleCount`, `rawCurrentNow`
+                    ) VALUES (
+                        1, 1750000005000, 6000, 6000, 'DISCHARGING_ACTIVE',
+                        78, -420.0, -410.0, -1650.0, 3930,
+                        310, 4050000, 'NONE', 'DISCHARGING',
+                        'GOOD', 1, 0, 14, 420000
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            val supportDb = createSupportDbProxy(conn)
+            // Full chained upgrade: v1 -> v2 -> v3 + idempotent replay of v2 -> v3
+            VoltLogDatabase.MIGRATION_1_2.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_2_3.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_2_3.migrate(supportDb)
+
+            // Verify networkType column metadata matches Room v3 schema
+            var foundCol = false
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info(`battery_samples`)").use { rs ->
+                    while (rs.next()) {
+                        if (rs.getString("name") == "networkType") {
+                            foundCol = true
+                            assertEquals("TEXT", rs.getString("type"))
+                            assertEquals(1, rs.getInt("notnull"))
+                            assertEquals("'UNKNOWN'", rs.getString("dflt_value"))
+                        }
+                    }
+                }
+            }
+            assertTrue("Expected networkType column on battery_samples", foundCol)
+
+            // Existing pre-migration sample preserved with default 'UNKNOWN'
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT levelPercent, networkType FROM `battery_samples` WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(78, rs.getInt(1))
+                    assertEquals("UNKNOWN", rs.getString(2))
+                }
+            }
+
+            // Inserting a new v3 row with MOBILE_5G succeeds
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_samples` (
+                        `sessionId`, `timestampMs`, `elapsedRealtimeMs`, `uptimeMs`, `mode`,
+                        `levelPercent`, `currentNowMa`, `currentAvgMa`, `powerMw`, `voltageMv`,
+                        `temperatureTenthsC`, `chargeCounterUah`, `plugType`, `chargeStatus`,
+                        `health`, `isScreenOn`, `isPowerSaveMode`, `cycleCount`, `rawCurrentNow`,
+                        `networkType`
+                    ) VALUES (
+                        1, 1750000010000, 11000, 11000, 'DISCHARGING_ACTIVE',
+                        78, -540.0, -520.0, -2120.0, 3920,
+                        320, 4045000, 'NONE', 'DISCHARGING',
+                        'GOOD', 1, 0, 14, 540000,
+                        'MOBILE_5G'
+                    )
+                    """.trimIndent()
+                )
+                stmt.executeQuery("SELECT COUNT(*), networkType FROM `battery_samples` WHERE id = 2").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                    assertEquals("MOBILE_5G", rs.getString(2))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { stmt ->
             stmt.execute(
@@ -231,6 +315,13 @@ class VoltLogMigrationTest {
                     conn.createStatement().use { it.execute(sql) }
                     null
                 }
+                "query" -> {
+                    val sql = args?.getOrNull(0) as? String
+                        ?: error("query requires a non-null SQL string argument")
+                    val stmt = conn.createStatement()
+                    val rs = stmt.executeQuery(sql)
+                    createCursorProxy(rs) { stmt.close() }
+                }
                 "isOpen" -> !conn.isClosed
                 "toString" -> "SqliteJdbcSupportSQLiteDatabase"
                 "hashCode" -> System.identityHashCode(proxy)
@@ -238,5 +329,39 @@ class VoltLogMigrationTest {
                 else -> throw UnsupportedOperationException("Unexpected method: ${method.name}")
             }
         } as SupportSQLiteDatabase
+    }
+
+    private fun createCursorProxy(rs: ResultSet, onClose: () -> Unit): Cursor {
+        val meta = rs.metaData
+        val columnCount = meta.columnCount
+        val columnIndices = (1..columnCount).associate { i ->
+            meta.getColumnName(i) to (i - 1)
+        }
+        return Proxy.newProxyInstance(
+            Cursor::class.java.classLoader,
+            arrayOf(Cursor::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "moveToNext" -> rs.next()
+                "getColumnIndex" -> {
+                    val name = args?.getOrNull(0) as? String
+                    columnIndices[name] ?: -1
+                }
+                "getString" -> {
+                    val idx = (args?.getOrNull(0) as Int) + 1
+                    rs.getString(idx)
+                }
+                "getInt" -> {
+                    val idx = (args?.getOrNull(0) as Int) + 1
+                    rs.getInt(idx)
+                }
+                "close" -> {
+                    runCatching { rs.close() }
+                    runCatching { onClose() }
+                    null
+                }
+                else -> throw UnsupportedOperationException("Unexpected Cursor method: ${method.name}")
+            }
+        } as Cursor
     }
 }

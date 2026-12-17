@@ -1,5 +1,6 @@
 package com.voltlog.battery.ui.settings
 
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -70,19 +71,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
+import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.StatusIconMode
+import com.voltlog.battery.monitor.FloatingHudOverlay
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
+import com.voltlog.battery.ui.components.themeModeLabel
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.util.AppLanguage
@@ -93,7 +98,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onReplayOnboarding: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -103,6 +109,13 @@ fun SettingsScreen(
 
     var selectedLanguage by remember {
         mutableStateOf(AppLocaleManager.getCurrentLanguage(context))
+    }
+    var canDrawOverlays by remember {
+        mutableStateOf(FloatingHudOverlay.canDrawOverlays(context))
+    }
+    var pendingEnableHudAfterPermission by remember { mutableStateOf(false) }
+    var canPostLiveUpdates by remember {
+        mutableStateOf(checkCanPostPromotedNotifications(context))
     }
     var capacityInput by remember(state.settings.designCapacityMah) {
         mutableStateOf(state.settings.designCapacityMah.toString())
@@ -120,6 +133,15 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 selectedLanguage = AppLocaleManager.getCurrentLanguage(context)
+                val nowCanDraw = FloatingHudOverlay.canDrawOverlays(context)
+                canDrawOverlays = nowCanDraw
+                if (pendingEnableHudAfterPermission && nowCanDraw) {
+                    pendingEnableHudAfterPermission = false
+                    viewModel.setFloatingHudEnabled(context, true)
+                } else if (!nowCanDraw) {
+                    pendingEnableHudAfterPermission = false
+                }
+                canPostLiveUpdates = checkCanPostPromotedNotifications(context)
                 viewModel.refreshDiagnostics()
             }
         }
@@ -252,6 +274,30 @@ fun SettingsScreen(
                                     }
                                 },
                                 label = { Text(text = stringResource(resId)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 0b. Appearance & Theme (OLED Pure Black / Material You / Dark / Light)
+            item {
+                SectionHeader(title = stringResource(R.string.section_appearance))
+                SettingsCard {
+                    Text(
+                        text = stringResource(R.string.setting_theme_mode),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = state.settings.themeMode == mode,
+                                onClick = { viewModel.setThemeMode(mode) },
+                                label = { Text(text = themeModeLabel(mode)) }
                             )
                         }
                     }
@@ -391,6 +437,67 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        )
+                        AlertSwitchRow(
+                            title = stringResource(R.string.setting_live_charging_updates),
+                            subtitle = stringResource(R.string.setting_live_charging_desc),
+                            checked = state.settings.liveChargingUpdatesEnabled,
+                            onCheckedChange = { viewModel.setLiveChargingUpdatesEnabled(it) }
+                        )
+                        if (state.settings.liveChargingUpdatesEnabled && !canPostLiveUpdates) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { openPromotedNotificationSettings(context) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(text = stringResource(R.string.setting_live_charging_promo_settings))
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_floating_hud),
+                        subtitle = stringResource(R.string.setting_floating_hud_desc),
+                        checked = state.settings.floatingHudEnabled && canDrawOverlays,
+                        onCheckedChange = { enabled ->
+                            if (enabled && !FloatingHudOverlay.canDrawOverlays(context)) {
+                                pendingEnableHudAfterPermission = true
+                                openOverlayPermissionSettings(context)
+                            } else {
+                                pendingEnableHudAfterPermission = false
+                                viewModel.setFloatingHudEnabled(context, enabled)
+                            }
+                        }
+                    )
+                    if (!canDrawOverlays) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                pendingEnableHudAfterPermission = true
+                                openOverlayPermissionSettings(context)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = stringResource(R.string.setting_floating_hud_permission))
+                        }
+                    } else if (state.settings.floatingHudEnabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AlertSwitchRow(
+                            title = stringResource(R.string.setting_floating_hud_passthrough),
+                            subtitle = stringResource(R.string.setting_floating_hud_passthrough_desc),
+                            checked = state.settings.floatingHudPassThrough,
+                            onCheckedChange = { viewModel.setFloatingHudPassThrough(it) }
+                        )
+                    }
                 }
             }
 
@@ -430,6 +537,20 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.export_sessions_csv))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { viewModel.export(context, ExportType.BENCHMARKS_CSV) },
+                        enabled = !state.isExporting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.benchmark_export_csv))
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
@@ -497,6 +618,17 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_dual_cell_mode),
+                        subtitle = stringResource(R.string.setting_dual_cell_desc),
+                        checked = state.settings.dualCellMode,
+                        onCheckedChange = { viewModel.setDualCellMode(it) }
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
@@ -578,11 +710,46 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.setting_sot_reset_threshold),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.setting_sot_reset_desc),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val anyLabel = stringResource(R.string.sot_threshold_any_charge)
+                        listOf(70, 80, 85, 90, 95, 0).forEach { threshold ->
+                            FilterChip(
+                                selected = state.settings.sotResetThresholdPercent == threshold,
+                                onClick = { viewModel.setSotResetThresholdPercent(threshold) },
+                                label = {
+                                    Text(text = if (threshold == 0) anyLabel else "$threshold%")
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = { openAppBatteryUsageSettings(context) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(text = stringResource(R.string.banner_battery_opt_title))
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onReplayOnboarding,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = stringResource(R.string.setting_replay_onboarding))
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -621,7 +788,7 @@ fun SettingsScreen(
                 SettingsCard {
                     KeyValueRow(
                         label = stringResource(R.string.diag_device),
-                        value = "${Build.MANUFACTURER} ${Build.MODEL}"
+                        value = FormatUtils.formatDeviceName(Build.MANUFACTURER, Build.MODEL)
                     )
                     KeyValueRow(
                         label = stringResource(R.string.diag_android),
@@ -645,9 +812,18 @@ fun SettingsScreen(
                         label = stringResource(R.string.diag_raw_current),
                         value = state.liveReading?.rawCurrentNow?.toString() ?: "—"
                     )
+                    val counterVal = state.liveReading?.let { live ->
+                        val raw = live.rawChargeCounterUah ?: live.chargeCounterUah
+                        when {
+                            raw == null -> "—"
+                            state.settings.dualCellMode && live.chargeCounterUah != null ->
+                                "$raw μAh (×2 → ${live.chargeCounterUah})"
+                            else -> "$raw μAh"
+                        }
+                    } ?: "—"
                     KeyValueRow(
                         label = stringResource(R.string.diag_raw_counter),
-                        value = state.liveReading?.chargeCounterUah?.let { "$it μAh" } ?: "—"
+                        value = counterVal
                     )
                     KeyValueRow(
                         label = stringResource(R.string.diag_db_stats),
@@ -790,6 +966,38 @@ private fun openAppBatteryUsageSettings(context: Context) {
     }.onFailure {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+}
+
+private fun openOverlayPermissionSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        "package:${context.packageName}".toUri()
+    )
+    runCatching { context.startActivity(intent) }
+}
+
+private fun checkCanPostPromotedNotifications(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 36) return true
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        ?: return false
+    return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(false)
+}
+
+private fun openPromotedNotificationSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < 36) return
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+    runCatching {
+        context.startActivity(intent)
+    }.onFailure {
+        runCatching {
+            val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            context.startActivity(fallback)
         }
     }
 }

@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,14 +33,19 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +64,7 @@ import com.voltlog.battery.data.model.AnalyticsRange
 import com.voltlog.battery.domain.BatteryHealthReport
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.ModeAggregateSummary
+import com.voltlog.battery.domain.NetworkDrainComparison
 import com.voltlog.battery.domain.OvernightScorecard
 import com.voltlog.battery.ui.components.BatteryHealthTrendChart
 import com.voltlog.battery.ui.components.BatteryLevelTimelineChart
@@ -68,6 +76,8 @@ import com.voltlog.battery.ui.components.ModeBreakdownBar
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
 import com.voltlog.battery.ui.components.healthConfidenceLabel
+import com.voltlog.battery.ui.components.networkTypeLabel
+import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
 import com.voltlog.battery.ui.theme.ChargingGreen
 import com.voltlog.battery.ui.theme.DischargingCoral
 import com.voltlog.battery.ui.theme.FullTeal
@@ -75,6 +85,7 @@ import com.voltlog.battery.ui.theme.IdleIndigo
 import com.voltlog.battery.ui.theme.TempAmber
 import com.voltlog.battery.ui.theme.TempHotRed
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +96,22 @@ fun AnalyticsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val noCardDataMsg = stringResource(R.string.report_card_no_data)
+    val exportErrorPrefix = stringResource(R.string.export_error)
+
+    LaunchedEffect(Unit) {
+        viewModel.shareEvents.collect { event ->
+            when (event) {
+                is ReportCardShareEvent.LaunchShare -> {
+                    runCatching { context.startActivity(event.intent) }
+                        .onFailure { err -> snackbarHostState.showSnackbar("$exportErrorPrefix: ${err.message}") }
+                }
+                ReportCardShareEvent.NoData -> snackbarHostState.showSnackbar(noCardDataMsg)
+                is ReportCardShareEvent.Error -> snackbarHostState.showSnackbar("$exportErrorPrefix: ${event.message}")
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -103,6 +130,7 @@ fun AnalyticsScreen(
     Scaffold(
         modifier = modifier,
         contentWindowInsets = topAndHorizontalInsets,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 windowInsets = topAndHorizontalInsets,
@@ -111,6 +139,14 @@ fun AnalyticsScreen(
                         text = stringResource(R.string.analytics_title),
                         style = MaterialTheme.typography.titleLarge
                     )
+                },
+                actions = {
+                    IconButton(onClick = { viewModel.shareReportCard(context) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = stringResource(R.string.action_share_report_card)
+                        )
+                    }
                 }
             )
         }
@@ -161,6 +197,13 @@ fun AnalyticsScreen(
                         )
                     }
                 }
+            }
+
+            // Wi-Fi vs 5G vs 4G Radio Drain Comparison
+            item {
+                NetworkDrainComparisonCard(
+                    comparison = state.networkDrainComparison
+                )
             }
 
             // Phase 3F: Per-App Drain Attribution (opt-in Usage Access)
@@ -542,6 +585,126 @@ private fun OvernightScorecardCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = ChargingGreen
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkDrainComparisonCard(
+    comparison: NetworkDrainComparison?
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CellTower,
+                    contentDescription = null,
+                    tint = FullTeal,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.section_network_drain),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.network_drain_subtitle),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            val buckets = comparison?.buckets.orEmpty()
+            if (buckets.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.network_drain_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val headlineText = when {
+                    comparison?.fiveGVsWifiDeltaPercent != null -> {
+                        val d = comparison.fiveGVsWifiDeltaPercent
+                        if (d >= 0.0) stringResource(R.string.network_5g_vs_wifi_more, d)
+                        else stringResource(R.string.network_5g_vs_wifi_less, abs(d))
+                    }
+                    comparison?.fiveGVsFourGDeltaPercent != null -> {
+                        val d = comparison.fiveGVsFourGDeltaPercent
+                        if (d >= 0.0) stringResource(R.string.network_5g_vs_4g_more, d)
+                        else stringResource(R.string.network_5g_vs_4g_less, abs(d))
+                    }
+                    comparison?.fourGVsWifiDeltaPercent != null -> {
+                        val d = comparison.fourGVsWifiDeltaPercent
+                        if (d >= 0.0) stringResource(R.string.network_4g_vs_wifi_more, d)
+                        else stringResource(R.string.network_4g_vs_wifi_less, abs(d))
+                    }
+                    else -> null
+                }
+                if (headlineText != null) {
+                    StatusPillBadge(
+                        text = headlineText,
+                        color = TempAmber
+                    )
+                }
+
+                val maxMa = buckets.maxOfOrNull { abs(it.avgCurrentMa) }?.coerceAtLeast(1.0) ?: 1.0
+                buckets.forEachIndexed { idx, bucket ->
+                    val accent = FormatUtils.networkTypeColor(bucket.networkType)
+                    val frac = (abs(bucket.avgCurrentMa) / maxMa).toFloat().coerceIn(0.06f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = networkTypeLabel(bucket.networkType),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${FormatUtils.formatSignedMa(bucket.avgCurrentMa)} • ${FormatUtils.formatRatePctPerHour(bucket.estimatedRatePctPerHour)}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                color = accent
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = accent,
+                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                        )
+                        val powerPart = bucket.avgPowerW?.let { " • ${FormatUtils.formatSignedWatts(it)}" } ?: ""
+                        Text(
+                            text = "${FormatUtils.formatDurationMs(bucket.activeDurationMs)}$powerPart • ${bucket.sampleCount} ${stringResource(R.string.label_samples).lowercase(Locale.getDefault())}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (idx < buckets.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    }
+                }
             }
         }
     }
