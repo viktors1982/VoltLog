@@ -4,7 +4,7 @@
 
 [English](#english) · [Latviešu](#latviešu)
 
-> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room SQLite**, **DataStore**, and **WorkManager**. Designed for **Google Pixel 10 Pro XL** (Android 15/16) and compatible with any **Android 8.0+ (API 26+)** device. UI is localized in **English** and **Latvian**.
+> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room SQLite**, **DataStore**, and **WorkManager**. Designed for **Google Pixel 10 Pro XL** (Android 15/16/17) and compatible with any **Android 8.0+ (API 26+)** device. Default UI is **English** with built-in **Latvian** localization and an in-app Language Switcher (plus Android 13+ Per-App Language support).
 
 ---
 
@@ -78,7 +78,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 **VoltLog** ir natīva Android aplikācija (Kotlin + Jetpack Compose + Material 3 + Room SQLite), kas paredzēta reāllaika baterijas strāvas (`mA`), jaudas (`W`), sprieguma (`V`), temperatūras (`°C`), uzlādes, aktīvās izlādes un dīkstāves (*Idle / Deep Sleep*) uzraudzībai un datu logošanai tālākai analīzei.
 
-Īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16) un saderīga ar jebkuru Android 8.0+ (API 26+) telefonu. Saskarne pieejama **latviešu** un **angļu** valodā.
+Īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ (API 26+) telefonu. Noklusējuma valoda globālajam tirgum ir **angļu**, ar pilnu **latviešu** tulkojumu un iebūvētu valodas pārslēgu sadaļā *Iestatījumi* (kā arī Android 13+ *App Languages* atbalstu).
 
 ### Galvenās iespējas
 

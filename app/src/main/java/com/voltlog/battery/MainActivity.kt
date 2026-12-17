@@ -1,5 +1,6 @@
 package com.voltlog.battery
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,9 +9,14 @@ import androidx.lifecycle.lifecycleScope
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.navigation.VoltLogNavHost
 import com.voltlog.battery.ui.theme.VoltLogTheme
+import com.voltlog.battery.util.AppLocaleManager
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

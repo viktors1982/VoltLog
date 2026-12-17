@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoltLog</string>
+
+    <!-- Navigation -->
+    <string name="nav_live">Šobrīd</string>
+    <string name="nav_analytics">Analītika</string>
+    <string name="nav_sessions">Sesijas</string>
+    <string name="nav_settings">Iestatījumi</string>
+
+    <!-- Notification -->
+    <string name="notif_channel_name">Baterijas monitorings</string>
+    <string name="notif_channel_desc">Nepārtraukta reāllaika strāvas, jaudas, uzlādes, izlādes un dīkstāves uzraudzība.</string>
+    <string name="notif_action_stop">Apturēt</string>
+    <string name="notif_idle_passive">Pasīvā uzraudzība (bez WakeLock)</string>
+
+    <!-- Session modes -->
+    <string name="mode_charging">Uzlāde</string>
+    <string name="mode_discharging">Izlāde (aktīvā)</string>
+    <string name="mode_idle">Dīkstāve</string>
+    <string name="mode_full_plugged">Pieslēgts / Pilna</string>
+    <string name="mode_all">Visas</string>
+
+    <!-- Plug types -->
+    <string name="plug_none">Baterija</string>
+    <string name="plug_ac">AC / USB-PD</string>
+    <string name="plug_usb">USB</string>
+    <string name="plug_wireless">Bezvadu (Qi)</string>
+    <string name="plug_dock">Dokstacija</string>
+    <string name="plug_unknown">Lādētājs</string>
+
+    <!-- Battery health -->
+    <string name="health_good">Laba</string>
+    <string name="health_overheat">Pārkaršana</string>
+    <string name="health_dead">Nolietota</string>
+    <string name="health_over_voltage">Pārspriegums</string>
+    <string name="health_cold">Auksta</string>
+    <string name="health_unknown">Nezināma</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">VoltLog Monitors</string>
+    <string name="service_running">Fona logošana aktīva</string>
+    <string name="service_stopped">Fona logošana apturēta</string>
+    <string name="service_running_desc">Reģistrē uzlādi, izlādi un dīkstāvi (Deep Sleep).</string>
+    <string name="service_stopped_desc">Ieslēdz fona servisu, lai krātu datus analīzei un dīkstāves mērījumiem.</string>
+    <string name="action_start">Sākt</string>
+    <string name="action_stop">Apturēt</string>
+    <string name="action_refresh">Atjaunot</string>
+    <string name="metric_current_now">Strāva tagad</string>
+    <string name="metric_current_avg">Vidējā strāva</string>
+    <string name="metric_power">Jauda</string>
+    <string name="metric_voltage">Spriegums</string>
+    <string name="metric_temperature">Temperatūra</string>
+    <string name="metric_charge_remaining">Atlikušais lādiņš</string>
+    <string name="label_nominal_mah">%1$d mAh nom.</string>
+    <string name="metric_health">Veselība</string>
+    <string name="metric_cycles">Ciklu skaits</string>
+    <string name="metric_estimated_capacity">Novērtētā ietilpība</string>
+    <string name="metric_live_rate">Ātrums</string>
+    <string name="metric_eta_full">Līdz 100%</string>
+    <string name="metric_eta_80">Līdz 80%</string>
+    <string name="metric_eta_empty">Atlikušais laiks</string>
+    <string name="chart_live_current_title">Reāllaika strāvas līkne (mA)</string>
+    <string name="chart_live_hint">Zaļš = uzlāde (+mA) • Oranžs = izlāde (-mA)</string>
+    <string name="banner_battery_opt_title">Neierobežota darbība fonā</string>
+    <string name="banner_battery_opt_desc">Lai Android nepārtrauktu nakts dīkstāves logošanu, ieteicams iestatīt baterijas režīmu uz Neierobežots.</string>
+    <string name="action_open_settings">Atvērt</string>
+    <string name="sensor_unavailable">Nav pieejams</string>
+    <string name="power_note_pixel">Jauda aprēķināta no baterijas šūnas sprieguma un strāvas (V × I).</string>
+
+    <!-- Analytics -->
+    <string name="analytics_title">Baterijas analītika</string>
+    <string name="range_6h">6h</string>
+    <string name="range_24h">24h</string>
+    <string name="range_7d">7d</string>
+    <string name="range_30d">30d</string>
+    <string name="summary_discharge_title">Izlāde (ekrāns ieslēgts)</string>
+    <string name="summary_idle_title">Dīkstāve (ekrāns izslēgts)</string>
+    <string name="summary_charge_title">Uzlāde</string>
+    <string name="label_avg_rate">Vidējais ātrums</string>
+    <string name="label_avg_current">Vid. strāva</string>
+    <string name="label_peak_current">Pīķa strāva</string>
+    <string name="label_avg_power">Vid. jauda</string>
+    <string name="label_peak_power">Pīķa jauda</string>
+    <string name="label_deep_sleep">Dziļais miegs</string>
+    <string name="label_max_temp">Maks. temp.</string>
+    <string name="label_max_short">maks.</string>
+    <string name="label_avg_short">vid.</string>
+    <string name="label_total_time">Kopējais laiks</string>
+    <string name="label_sessions_count">Sesijas</string>
+    <string name="chart_level_title">Uzlādes līmenis (%)</string>
+    <string name="chart_current_power_title">Strāva un jauda laikā</string>
+    <string name="chart_temp_title">Temperatūra (°C)</string>
+    <string name="chart_mode_breakdown">Laika sadalījums pa režīmiem</string>
+    <string name="chart_insufficient_data">Nepietiek derīgu paraugu grafikam.</string>
+    <string name="empty_analytics">Vēl nav pietiekami daudz ierakstītu datu izvēlētajam periodam. Ieslēdz fona logošanu sākumekrānā.</string>
+
+    <!-- Sessions -->
+    <string name="sessions_title">Reģistrētās sesijas</string>
+    <string name="session_detail_title">Sesijas detaļas</string>
+    <string name="session_active_badge">Aktīva</string>
+    <string name="empty_sessions">Nav reģistrētu sesiju šim filtram.</string>
+    <string name="label_duration">Ilgums</string>
+    <string name="label_level_change">Līmeņa maiņa</string>
+    <string name="label_charge_delta">Lādiņa izmaiņa</string>
+    <string name="label_samples">Paraugi</string>
+    <string name="label_voltage_range">Spriegums</string>
+    <string name="label_recent_samples">Ierakstītie mērījumi</string>
+    <string name="action_back">Atpakaļ</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Iestatījumi un eksports</string>
+    <string name="section_language">Valoda</string>
+    <string name="setting_app_language">Aplikācijas valoda</string>
+    <string name="language_system">Sistēmas noklusējums</string>
+    <string name="language_english">English</string>
+    <string name="language_latvian">Latviešu</string>
+
+    <string name="section_export">Datu eksports analīzei</string>
+    <string name="export_samples_csv">Eksportēt visus paraugus (CSV)</string>
+    <string name="export_sessions_csv">Eksportēt sesiju kopsavilkumu (CSV)</string>
+    <string name="export_json">Eksportēt pilnu JSON arhīvu</string>
+    <string name="export_share_hint">Saderīgs ar Excel, Google Sheets, Python/Pandas.</string>
+    <string name="export_success">Fails veiksmīgi saglabāts / sagatavots kopīgošanai.</string>
+    <string name="export_empty">Nav datu, ko eksportēt.</string>
+    <string name="export_error">Eksporta kļūda</string>
+
+    <string name="section_calibration">Sensoru kalibrēšana (Pixel / OEM)</string>
+    <string name="setting_sign_mode">Strāvas zīmes režīms</string>
+    <string name="sign_auto">Automātisks</string>
+    <string name="sign_standard">Standarta (+ uzlāde)</string>
+    <string name="sign_inverted">Invertēts (Pixel)</string>
+    <string name="setting_unit_mode">Strāvas mērvienība</string>
+    <string name="unit_microamps">μA (standarts / Pixel)</string>
+    <string name="unit_milliamps">mA (vecākas ierīces)</string>
+    <string name="setting_design_capacity">Nominālā ietilpība (mAh)</string>
+    <string name="action_save">Saglabāt</string>
+    <string name="setting_saved">Iestatījums saglabāts.</string>
+    <string name="data_cleared">Visi ierakstītie dati dzēsti.</string>
+
+    <string name="section_logging">Logošanas iestatījumi</string>
+    <string name="setting_interval">Mērījumu intervāls (ekrāns iesl./uzlāde)</string>
+    <string name="setting_retention">Datu glabāšanas ilgums</string>
+    <string name="retention_days">%1$d dienas</string>
+    <string name="interval_seconds">%1$d sek.</string>
+    <string name="setting_clear_data">Dzēst visus ierakstītos datus</string>
+    <string name="dialog_clear_title">Dzēst vēsturi?</string>
+    <string name="dialog_clear_message">Tiks neatgriezeniski dzēsti visi saglabātie paraugi un sesijas.</string>
+    <string name="action_cancel">Atcelt</string>
+    <string name="action_delete">Dzēst</string>
+
+    <string name="section_diagnostics">Ierīces diagnostika</string>
+    <string name="diag_device">Ierīce</string>
+    <string name="diag_android">Android versija</string>
+    <string name="diag_detected_polarity">Noteiktā polaritāte</string>
+    <string name="diag_raw_current">Neapstrādāts CURRENT_NOW</string>
+    <string name="diag_raw_counter">Neapstrādāts CHARGE_COUNTER</string>
+    <string name="diag_db_stats">Datubāze</string>
+</resources>

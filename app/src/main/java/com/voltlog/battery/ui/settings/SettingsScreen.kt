@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.CurrentSignMode
@@ -73,6 +77,8 @@ import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
 import com.voltlog.battery.ui.theme.DischargingCoral
+import com.voltlog.battery.util.AppLanguage
+import com.voltlog.battery.util.AppLocaleManager
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -83,9 +89,13 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
+    var selectedLanguage by remember {
+        mutableStateOf(AppLocaleManager.getCurrentLanguage(context))
+    }
     var capacityInput by remember(state.settings.designCapacityMah) {
         mutableStateOf(state.settings.designCapacityMah.toString())
     }
@@ -96,6 +106,16 @@ fun SettingsScreen(
     val errorPrefix = stringResource(R.string.export_error)
     val savedMsg = stringResource(R.string.setting_saved)
     val clearedMsg = stringResource(R.string.data_cleared)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                selectedLanguage = AppLocaleManager.getCurrentLanguage(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshDiagnostics()
@@ -193,6 +213,40 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 0. Language selector
+            item {
+                SectionHeader(title = stringResource(R.string.section_language))
+                SettingsCard {
+                    Text(
+                        text = stringResource(R.string.setting_app_language),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val languages = listOf(
+                            AppLanguage.SYSTEM to R.string.language_system,
+                            AppLanguage.ENGLISH to R.string.language_english,
+                            AppLanguage.LATVIAN to R.string.language_latvian
+                        )
+                        languages.forEach { (language, resId) ->
+                            FilterChip(
+                                selected = selectedLanguage == language,
+                                onClick = {
+                                    if (selectedLanguage != language) {
+                                        selectedLanguage = language
+                                        AppLocaleManager.setLanguage(context, language)
+                                    }
+                                },
+                                label = { Text(text = stringResource(resId)) }
+                            )
+                        }
+                    }
+                }
+            }
+
             // 1. Export section
             item {
                 SectionHeader(title = stringResource(R.string.section_export))
