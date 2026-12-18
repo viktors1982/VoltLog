@@ -327,6 +327,84 @@ fun SessionDetailScreen(
                 }
             }
 
+            // v3.0: Charging Quality Score (0-100, A+-D), CC/CV Phase Split & dQ/dV Peak
+            val chargeScore = state.chargingScore
+            if (chargeScore != null) {
+                item {
+                    val gradeColor = FormatUtils.chargeQualityGradeColor(chargeScore.grade, semantic)
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.section_charge_quality),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                StatusPillBadge(
+                                    text = "${chargeScore.grade.badge} • ${chargeScore.score}/100",
+                                    color = gradeColor
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.charge_score_pillars,
+                                    chargeScore.thermalScore,
+                                    chargeScore.socCeilingScore,
+                                    chargeScore.cRateScore,
+                                    chargeScore.stabilityScore
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.charge_cc_cv_split,
+                                    FormatUtils.formatDurationMs(chargeScore.ccPhaseDurationMs),
+                                    FormatUtils.formatDurationMs(chargeScore.cvTaperDurationMs)
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            chargeScore.energyAddedWh?.let { wh ->
+                                KeyValueRow(
+                                    label = stringResource(R.string.charge_energy_added),
+                                    value = FormatUtils.formatWh(wh),
+                                    valueColor = semantic.charging
+                                )
+                            }
+                            chargeScore.peakCRate?.let { c ->
+                                KeyValueRow(
+                                    label = stringResource(R.string.charge_peak_crate),
+                                    value = String.format(java.util.Locale.getDefault(), "%.2fC", c)
+                                )
+                            }
+                            state.icaReport?.peakVoltageMv?.let { mv ->
+                                KeyValueRow(
+                                    label = stringResource(R.string.ica_peak_voltage),
+                                    value = "${FormatUtils.formatVoltageV(mv)} ($mv mV)",
+                                    valueColor = semantic.full
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 var noteDraft by remember(session.id, session.note) { mutableStateOf(session.note) }
                 var tagDraft by remember(session.id, session.tag) {

@@ -324,11 +324,22 @@ private fun SessionCard(
                         color = semantic.charging
                     )
                 } else {
-                    Text(
-                        text = FormatUtils.formatDurationMs(metrics.durationMs),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item.chargingScore?.let { cs ->
+                            StatusPillBadge(
+                                text = "${cs.grade.badge} (${cs.score})",
+                                color = FormatUtils.chargeQualityGradeColor(cs.grade, semantic)
+                            )
+                        }
+                        Text(
+                            text = FormatUtils.formatDurationMs(metrics.durationMs),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 

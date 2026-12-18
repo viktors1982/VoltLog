@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BatterySessionEntity::class,
         ChargerBenchmarkEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(BatteryTypeConverters::class)
@@ -104,6 +104,35 @@ abstract class VoltLogDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val existingColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`battery_samples`)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) {
+                            existingColumns.add(cursor.getString(nameIdx))
+                        }
+                    }
+                }
+                if ("brightnessPercent" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `battery_samples` ADD COLUMN `brightnessPercent` INTEGER DEFAULT NULL"
+                    )
+                }
+                if ("refreshRateHz" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `battery_samples` ADD COLUMN `refreshRateHz` INTEGER DEFAULT NULL"
+                    )
+                }
+                if ("energyCounterNwh" !in existingColumns) {
+                    db.execSQL(
+                        "ALTER TABLE `battery_samples` ADD COLUMN `energyCounterNwh` INTEGER DEFAULT NULL"
+                    )
+                }
+            }
+        }
+
         @Volatile
         private var instance: VoltLogDatabase? = null
 
@@ -114,7 +143,7 @@ abstract class VoltLogDatabase : RoomDatabase() {
                     VoltLogDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

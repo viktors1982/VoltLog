@@ -122,6 +122,35 @@ object OemBatteryGuide {
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
+    fun openDisplaySettings(context: Context): Boolean {
+        val intent = Intent(Settings.ACTION_DISPLAY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    fun openBatterySaverSettings(context: Context): Boolean {
+        val batteryIntent = Intent(Intent.ACTION_POWER_USAGE_SUMMARY).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(batteryIntent) }.isSuccess) return true
+        val saverIntent = Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(saverIntent) }.isSuccess
+    }
+
+    fun openNetworkSettings(context: Context): Boolean {
+        val mobileIntent = Intent(Settings.ACTION_DATA_ROAMING_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(mobileIntent) }.isSuccess) return true
+        val wirelessIntent = Intent(Settings.ACTION_WIRELESS_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(wirelessIntent) }.isSuccess
+    }
+
     fun buildDiagnosticsSummary(
         settings: VoltLogSettings,
         reading: LiveBatteryReading?,

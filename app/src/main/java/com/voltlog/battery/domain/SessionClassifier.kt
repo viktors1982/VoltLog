@@ -220,7 +220,10 @@ object SessionClassifier {
             isPowerSaveMode = reading.isPowerSaveMode,
             cycleCount = reading.cycleCount,
             rawCurrentNow = reading.rawCurrentNow,
-            networkType = reading.networkType
+            networkType = reading.networkType,
+            brightnessPercent = reading.brightnessPercent,
+            refreshRateHz = reading.refreshRateHz,
+            energyCounterNwh = reading.energyCounterNwh
         )
     }
 }

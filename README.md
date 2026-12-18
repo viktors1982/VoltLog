@@ -1,10 +1,10 @@
-# VoltLog v2.2 — Android Battery Telemetry Monitor
+# VoltLog v3.0 — Android Battery Telemetry Monitor
 
-**12 New v2.2 Pro Features: USB-PD PPS Charging Classifier • Thermal Stress Score & 4-Zone Heat Budget • 7-Day Daily SoT Bars • Internal Resistance (mΩ) & Voltage Sag • Smart Anomaly Insights • Electricity Cost & CO₂ Tracker • Quiet Hours & Slow/Full Alerts • Longevity Coach & 80% Streak • Session Notes/Tags/Search & A vs B Compare • Offline JSON Backup Import • Interactive Runtime/Charge Simulator • Floating HUD Presets & Launcher Shortcuts**
+**22 New v3.0 Research-Backed Lab & Optimization Features: Arrhenius Calendar Aging & SEI Growth Index • Live C-Rate & Lithium-Plating Guard • Remaining Useful Life (RUL) & Knee-Point Forecaster • 20–80% SoC Window & DoD Histogram • Voltage-vs-SoC OCV Curve & Fuel Gauge Health • dQ/dV Incremental Capacity & Coulombic Balance • Wired vs Wireless (Qi2) Efficiency & Heat Penalty • 100% Trickle Soak Audit • Bypass / Direct-Power Detector • Per-Session Charge Quality Score (A+–D) & CC/CV Split • Dual-Engine OS Kernel ETA & Negotiated USB-PD Ceiling • Extended Android 14–17 HAL Policy & Part Status • 24-Hour Circadian Drain & Heat Heatmap • Screen Brightness & 60/120Hz Power Profiler • Doze & 7-Night Standby Trend • Battery Saver Real-World ROI • Thermal Velocity (°C/min) & Power Spike Guard • Personalized Battery Care Score & Optimization Advisor • Interactive Lifespan & Storage Lab • Smart Overnight Charge Planner • Offline Tasker/MacroDroid Smart-Plug Broadcasts • Full Markdown Diagnostic Report**
 
 [English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md) · [Play Store Listing Copy](docs/PLAY_STORE_LISTING.md)
 
-> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v4 with schema export & `1→2→3→4` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
+> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v5 with schema export & `1→2→3→4→5` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
 
 ---
 
@@ -56,9 +56,9 @@
 |---|---|
 | Language & UI | Kotlin 2.0, Jetpack Compose (Material 3, Material You + OLED Pure Black `#000000`, Edge-to-Edge) |
 | Widgets & Surfaces | Android 16 `Notification.ProgressStyle` Live Updates, Floating WindowManager HUD, Jetpack Glance 1.1, `TileService`, `IconCompat` |
-| Persistence | Room 2.7 (SQLite v4, `exportSchema = true`, `MIGRATION_1_2` → `2_3` → `3_4`) + Jetpack DataStore Preferences |
+| Persistence | Room 2.7 (SQLite v5, `exportSchema = true`, `MIGRATION_1_2` → `2_3` → `3_4` → `4_5`) + Jetpack DataStore Preferences |
 | Background | `LifecycleService` (`specialUse` FGS), `WorkManager` periodic retention/fallback, 0-WakeLock idle |
-| CI & Testing | GitHub Actions (`android-ci.yml` using pre-installed `ubuntu-latest` Android SDK + Node 24 actions + Gradle Wrapper), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3→v4` migration verification |
+| CI & Testing | GitHub Actions (`android-ci.yml` using pre-installed `ubuntu-latest` Android SDK + Node 24 actions + Gradle Wrapper), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3→v4→v5` migration verification |
 | Compatibility | `minSdk 26` (Android 8.0) → `compileSdk / targetSdk 36` (Android 16/17 native) |
 
 ### Building & Testing
@@ -83,7 +83,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Latviešu
 
-**VoltLog** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v4), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu, °C/°F mērvienībām un valodas pārslēgu sadaļā *Iestatījumi*.
+**VoltLog v3.0** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas un elektroķīmiskās diagnostikas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v5), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu, °C/°F mērvienībām un valodas pārslēgu sadaļā *Iestatījumi*.
+
+### Jaunumi v3.0 (22 zinātniskās un kopienas funkcijas)
+- **Elektroķīmiskā veselības laboratorija:** Arrēniusa kalendārās novecošanās un SEI indekss, dzīvā C-ātruma un litija nogulsnēšanās sargs, atlikušā resursa (RUL) un lūzuma punkta (*knee point*) prognoze, 20–80% SoC logs un DoD histogramma (BU-808), IR-kompensētā sprieguma–SoC līkne un kontroliera kalibrācijas pārbaude, `dQ/dV` pīķis un kulonu bilance.
+- **Uzlādes inteliģence un aparatūra:** Vadu pret bezvadu (Qi2) efektivitāte un siltuma cena, 100% nakts turēšanas (*trickle soak*) audits un brīdinājums, tiešās barošanas (*Bypass Charging*) detektors, katras uzlādes kvalitātes atzīme (`A+`–`D`) ar CC/CV dalījumu, OS kodola ETA + USB-PD maksimālā jauda + `Wh` enerģija, Android 14–17 HAL uzlādes politika un detaļas oriģinalitāte.
+- **Patēriņa diagnostika un optimizācija:** 24 stundu patēriņa/karstuma profils, ekrāna spilgtuma un 60/120 Hz enerģijas mērītājs, Doze un 7 nakšu dīkstāves tendence, Enerģijas taupīšanas režīma reālais ieguvums (ROI), temperatūras pieauguma ātrums (`°C/min`) un jaudas lēcienu detektors, personalizēts baterijas optimizācijas padomdevējs ar Rūpju vērtējumu (`0–100`), interaktīva mūža un glabāšanas laboratorija, gudrais nakts uzlādes plānotājs, bezsaistes Tasker/MacroDroid signāli viedrozetei un pilna Markdown diagnostikas atskaite (`.md`).
 
 ### Galvenās iespējas
 

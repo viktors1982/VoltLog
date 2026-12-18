@@ -73,7 +73,11 @@ data class VoltLogSettings(
     val energyCurrency: EnergyCurrency = EnergyCurrency.EUR,
     val longevityGoalPercent: Int = 80,
     val floatingHudMetricMode: HudMetricMode = HudMetricMode.POWER_TEMP,
-    val floatingHudSizeMode: HudSizeMode = HudSizeMode.NORMAL
+    val floatingHudSizeMode: HudSizeMode = HudSizeMode.NORMAL,
+    val lithiumPlatingAlertEnabled: Boolean = false,
+    val trickleSoakAlertEnabled: Boolean = false,
+    val rapidHeatingAlertEnabled: Boolean = false,
+    val automationBroadcastsEnabled: Boolean = false
 ) {
     val electricityPricePerKwh: Double
         get() = electricityPriceCentsPerKwh / 100.0
@@ -92,7 +96,11 @@ data class VoltLogSettings(
         quietHoursEnabled = quietHoursEnabled,
         quietHoursStartHour = quietHoursStartHour,
         quietHoursEndHour = quietHoursEndHour,
-        quietHoursBypassCriticalTemp = quietHoursBypassCriticalTemp
+        quietHoursBypassCriticalTemp = quietHoursBypassCriticalTemp,
+        lithiumPlatingAlertEnabled = lithiumPlatingAlertEnabled,
+        trickleSoakAlertEnabled = trickleSoakAlertEnabled,
+        rapidHeatingAlertEnabled = rapidHeatingAlertEnabled,
+        designCapacityMah = designCapacityMah
     )
 }
 
@@ -168,7 +176,11 @@ class SettingsRepository(private val context: Context) {
                 ?: HudMetricMode.POWER_TEMP,
             floatingHudSizeMode = prefs[KEY_FLOATING_HUD_SIZE_MODE]
                 ?.let { runCatching { HudSizeMode.valueOf(it) }.getOrNull() }
-                ?: HudSizeMode.NORMAL
+                ?: HudSizeMode.NORMAL,
+            lithiumPlatingAlertEnabled = prefs[KEY_LITHIUM_PLATING_ALERT_ENABLED] ?: false,
+            trickleSoakAlertEnabled = prefs[KEY_TRICKLE_SOAK_ALERT_ENABLED] ?: false,
+            rapidHeatingAlertEnabled = prefs[KEY_RAPID_HEATING_ALERT_ENABLED] ?: false,
+            automationBroadcastsEnabled = prefs[KEY_AUTOMATION_BROADCASTS_ENABLED] ?: false
         )
     }
 
@@ -370,6 +382,22 @@ class SettingsRepository(private val context: Context) {
         context.voltLogDataStore.edit { it[KEY_FLOATING_HUD_SIZE_MODE] = mode.name }
     }
 
+    suspend fun setLithiumPlatingAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_LITHIUM_PLATING_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setTrickleSoakAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_TRICKLE_SOAK_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setRapidHeatingAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_RAPID_HEATING_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setAutomationBroadcastsEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_AUTOMATION_BROADCASTS_ENABLED] = enabled }
+    }
+
     companion object {
         private const val THEME_CACHE_PREFS = "voltlog_theme_cache"
         private const val KEY_CACHED_THEME_MODE = "theme_mode"
@@ -417,6 +445,10 @@ class SettingsRepository(private val context: Context) {
         private val KEY_LONGEVITY_GOAL_PCT = intPreferencesKey("longevity_goal_percent")
         private val KEY_FLOATING_HUD_METRIC_MODE = stringPreferencesKey("floating_hud_metric_mode")
         private val KEY_FLOATING_HUD_SIZE_MODE = stringPreferencesKey("floating_hud_size_mode")
+        private val KEY_LITHIUM_PLATING_ALERT_ENABLED = booleanPreferencesKey("lithium_plating_alert_enabled")
+        private val KEY_TRICKLE_SOAK_ALERT_ENABLED = booleanPreferencesKey("trickle_soak_alert_enabled")
+        private val KEY_RAPID_HEATING_ALERT_ENABLED = booleanPreferencesKey("rapid_heating_alert_enabled")
+        private val KEY_AUTOMATION_BROADCASTS_ENABLED = booleanPreferencesKey("automation_broadcasts_enabled")
 
         private val FAHRENHEIT_COUNTRIES = setOf("US", "BS", "BZ", "KY", "PW")
 

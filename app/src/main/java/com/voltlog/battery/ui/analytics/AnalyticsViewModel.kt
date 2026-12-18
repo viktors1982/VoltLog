@@ -1,13 +1,19 @@
 package com.voltlog.battery.ui.analytics
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.voltlog.battery.BuildConfig
+import com.voltlog.battery.R
 import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.local.BatterySampleEntity
+import com.voltlog.battery.data.local.BatterySessionEntity
+import com.voltlog.battery.data.model.AnalyticsCategory
 import com.voltlog.battery.data.model.AnalyticsRange
 import com.voltlog.battery.data.model.EnergyCurrency
 import com.voltlog.battery.data.model.TemperatureUnit
@@ -17,14 +23,32 @@ import com.voltlog.battery.domain.AppDrainCorrelator
 import com.voltlog.battery.domain.AppDrainStat
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryAnalyticsSummary
+import com.voltlog.battery.domain.BatteryDiagnosticReportGenerator
 import com.voltlog.battery.domain.BatteryHealthEstimator
 import com.voltlog.battery.domain.BatteryHealthReport
 import com.voltlog.battery.domain.BatteryInsight
 import com.voltlog.battery.domain.BatteryInsightEngine
 import com.voltlog.battery.domain.BatteryLongevityCoach
+import com.voltlog.battery.domain.BatteryOptimizationAdvisor
+import com.voltlog.battery.domain.BatteryOptimizationPlan
+import com.voltlog.battery.domain.BatteryRulForecast
+import com.voltlog.battery.domain.BatteryRulForecaster
+import com.voltlog.battery.domain.CalendarAgingAnalyzer
+import com.voltlog.battery.domain.CalendarAgingReport
+import com.voltlog.battery.domain.ChargingSourceComparator
+import com.voltlog.battery.domain.ChargingSourceComparison
 import com.voltlog.battery.domain.DailyBatteryStatsCalculator
+import com.voltlog.battery.domain.DiagnosticReportInput
+import com.voltlog.battery.domain.DisplayPowerAnalyzer
+import com.voltlog.battery.domain.DisplayPowerReport
+import com.voltlog.battery.domain.DozeEfficiencyAnalyzer
+import com.voltlog.battery.domain.DozeEfficiencyReport
 import com.voltlog.battery.domain.EnergyCostCalculator
 import com.voltlog.battery.domain.EnergyCostSummary
+import com.voltlog.battery.domain.HourlyDrainHeatmap
+import com.voltlog.battery.domain.HourlyDrainHeatmapAnalyzer
+import com.voltlog.battery.domain.IncrementalCapacityAnalyzer
+import com.voltlog.battery.domain.IncrementalCapacityReport
 import com.voltlog.battery.domain.InternalResistanceEstimate
 import com.voltlog.battery.domain.InternalResistanceEstimator
 import com.voltlog.battery.domain.LongevityCoachReport
@@ -32,11 +56,20 @@ import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.NetworkDrainComparison
 import com.voltlog.battery.domain.OvernightScorecard
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
+import com.voltlog.battery.domain.PowerSaveRoiAnalyzer
+import com.voltlog.battery.domain.PowerSaveRoiReport
 import com.voltlog.battery.domain.SinceLastChargeCalculator
+import com.voltlog.battery.domain.SocWindowAnalyzer
+import com.voltlog.battery.domain.SocWindowReport
 import com.voltlog.battery.domain.ThermalExposureAnalyzer
 import com.voltlog.battery.domain.ThermalExposureReport
+import com.voltlog.battery.domain.TrickleSoakAnalyzer
+import com.voltlog.battery.domain.TrickleSoakReport
+import com.voltlog.battery.domain.VoltageProfileAnalyzer
+import com.voltlog.battery.domain.VoltageProfileReport
 import com.voltlog.battery.domain.WeeklyBatteryBreakdown
 import com.voltlog.battery.monitor.AppUsageReader
+import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
 import com.voltlog.battery.ui.share.BatteryReportCardRenderer
 import kotlinx.coroutines.CancellationException
@@ -65,6 +98,7 @@ data class AppDrainUiItem(
 )
 
 data class AnalyticsUiState(
+    val selectedCategory: AnalyticsCategory = AnalyticsCategory.OVERVIEW,
     val selectedRange: AnalyticsRange = AnalyticsRange.HOURS_24,
     val summary: BatteryAnalyticsSummary? = null,
     val samples: List<BatterySampleEntity> = emptyList(),
@@ -82,31 +116,55 @@ data class AnalyticsUiState(
     val internalResistance: InternalResistanceEstimate? = null,
     val weeklyBreakdown: WeeklyBatteryBreakdown? = null,
     val energyCost: EnergyCostSummary? = null,
-    val insights: List<BatteryInsight> = emptyList()
+    val insights: List<BatteryInsight> = emptyList(),
+    // v3.0 Super-Pro Analytics Lab outputs
+    val rulForecast: BatteryRulForecast? = null,
+    val calendarAging: CalendarAgingReport? = null,
+    val socWindow: SocWindowReport? = null,
+    val voltageProfile: VoltageProfileReport? = null,
+    val icaReport: IncrementalCapacityReport? = null,
+    val chargingSources: ChargingSourceComparison? = null,
+    val trickleSoak: TrickleSoakReport? = null,
+    val hourlyHeatmap: HourlyDrainHeatmap? = null,
+    val displayPower: DisplayPowerReport? = null,
+    val dozeReport: DozeEfficiencyReport? = null,
+    val powerSaveRoi: PowerSaveRoiReport? = null,
+    val optimizationPlan: BatteryOptimizationPlan? = null
 )
 
 private data class RangeBundle(
     val range: AnalyticsRange,
     val summary: BatteryAnalyticsSummary,
     val samples: List<BatterySampleEntity>,
+    val sessions: List<BatterySessionEntity>,
     val designCapacityMah: Int,
-    val energyCost: EnergyCostSummary
+    val energyCost: EnergyCostSummary,
+    val chargingSources: ChargingSourceComparison,
+    val trickleSoak: TrickleSoakReport
 )
 
-private data class AppAndNetworkBundle(
+private data class SampleLabBundle(
     val hasUsageAccess: Boolean,
     val appDrainItems: List<AppDrainUiItem>,
     val networkDrainComparison: NetworkDrainComparison,
     val thermalExposure: ThermalExposureReport,
-    val internalResistance: InternalResistanceEstimate?
+    val internalResistance: InternalResistanceEstimate?,
+    val calendarAging: CalendarAgingReport,
+    val socWindow: SocWindowReport,
+    val voltageProfile: VoltageProfileReport,
+    val icaReport: IncrementalCapacityReport,
+    val hourlyHeatmap: HourlyDrainHeatmap,
+    val displayPower: DisplayPowerReport,
+    val powerSaveRoi: PowerSaveRoiReport
 )
 
 private data class GlobalHealthBundle(
     val healthReport: BatteryHealthReport,
     val longevityCoach: LongevityCoachReport,
     val overnightScorecard: OvernightScorecard?,
+    val dozeReport: DozeEfficiencyReport,
     val weeklyBreakdown: WeeklyBatteryBreakdown,
-    val recentSessions7d: List<com.voltlog.battery.data.local.BatterySessionEntity>
+    val recentSessions7d: List<BatterySessionEntity>
 )
 
 private data class AnalyticsPrefsSlice(
@@ -125,6 +183,7 @@ class AnalyticsViewModel(
     private val appUsageReader: AppUsageReader
 ) : ViewModel() {
 
+    private val selectedCategory = MutableStateFlow(AnalyticsCategory.OVERVIEW)
     private val selectedRange = MutableStateFlow(AnalyticsRange.HOURS_24)
     private val showWattsInChart = MutableStateFlow(false)
     private val manualRefreshTick = MutableStateFlow(0L)
@@ -170,7 +229,7 @@ class AnalyticsViewModel(
 
     private val globalHealthFlow = combine(
         batteryRepository.observeChargingSessions(limit = 500),
-        batteryRepository.observeRecentCompletedIdleSessions(limit = 20),
+        batteryRepository.observeRecentCompletedIdleSessions(limit = 30),
         sevenDaySessionsFlow,
         prefsSliceFlow
     ) { chargingSessions, idleSessions, (nowMs, recentSessions7d), prefs ->
@@ -189,6 +248,10 @@ class AnalyticsViewModel(
             sessions = idleSessions,
             designCapacityMah = prefs.designCapacityMah
         )
+        val dozeReport = DozeEfficiencyAnalyzer.analyze(
+            idleSessions = idleSessions,
+            designCapacityMah = prefs.designCapacityMah
+        )
         val weekly = DailyBatteryStatsCalculator.compute(
             sessions = recentSessions7d,
             dayCount = 7,
@@ -198,6 +261,7 @@ class AnalyticsViewModel(
             healthReport = health,
             longevityCoach = longevity,
             overnightScorecard = overnight,
+            dozeReport = dozeReport,
             weeklyBreakdown = weekly,
             recentSessions7d = recentSessions7d
         )
@@ -231,19 +295,24 @@ class AnalyticsViewModel(
                 windowEndMs = nowMs,
                 dataStartMs = prefs.firstLaunchTimestampMs.takeIf { it > 0L }
             )
+            val chargingSources = ChargingSourceComparator.compare(sessions)
+            val trickleSoak = TrickleSoakAnalyzer.analyze(sessions)
             RangeBundle(
                 range = range,
                 summary = summary,
                 samples = samples,
+                sessions = sessions,
                 designCapacityMah = prefs.designCapacityMah,
-                energyCost = energyCost
+                energyCost = energyCost,
+                chargingSources = chargingSources,
+                trickleSoak = trickleSoak
             )
         }
     }
 
     // Decoupled from per-sample Room emissions so UsageStatsManager IPC + sample analytics
-    // (Wi-Fi/5G/4G radio, Thermal Exposure, Internal Resistance) refresh on range change, 60s tick, or ON_RESUME.
-    private val appAndNetworkFlow = combine(
+    // refresh on range change, 60s tick, or ON_RESUME on Dispatchers.IO.
+    private val sampleLabFlow = combine(
         windowSpecFlow,
         designCapacityFlow
     ) { (range, nowMs), designCapacityMah ->
@@ -265,33 +334,59 @@ class AnalyticsViewModel(
                 sinceMs = sinceMs,
                 designCapacityMah = designCapacityMah
             )
-            val (thermalExposure, internalResistance) = computeThermalAndResistance(sinceMs = sinceMs)
+            val labResults = computeSampleLabMetrics(
+                sinceMs = sinceMs,
+                designCapacityMah = designCapacityMah
+            )
             emit(
-                AppAndNetworkBundle(
+                labResults.copy(
                     hasUsageAccess = usageGranted,
                     appDrainItems = items,
-                    networkDrainComparison = networkComparison,
-                    thermalExposure = thermalExposure,
-                    internalResistance = internalResistance
+                    networkDrainComparison = networkComparison
                 )
             )
         }
     }
 
+    private val uiFilterFlow = combine(selectedCategory, showWattsInChart) { cat, watts -> cat to watts }
+
     val uiState: StateFlow<AnalyticsUiState> = combine(
         rangeDataFlow,
         globalHealthFlow,
-        appAndNetworkFlow,
-        showWattsInChart,
+        sampleLabFlow,
+        uiFilterFlow,
         prefsSliceFlow
-    ) { rangeBundle, globalBundle, appNetBundle, showWatts, prefs ->
+    ) { rangeBundle, globalBundle, labBundle, (category, showWatts), prefs ->
         val insights = BatteryInsightEngine.analyze(
             sessions = globalBundle.recentSessions7d,
             designCapacityMah = prefs.designCapacityMah,
             overnightScorecard = globalBundle.overnightScorecard,
-            thermalReport = appNetBundle.thermalExposure
+            thermalReport = labBundle.thermalExposure
+        )
+        val live = batteryRepository.liveReading.value
+        val privInfo = runCatching { batteryRepository.readPrivilegedBatteryInfo() }.getOrNull()
+        val rulForecast = BatteryRulForecaster.forecast(
+            healthReport = globalBundle.healthReport,
+            hardwareCycleCount = live?.cycleCount,
+            hardwareSohPercent = privInfo?.stateOfHealthPercent,
+            internalResistance = labBundle.internalResistance,
+            longevityReport = globalBundle.longevityCoach
+        )
+        val optimizationPlan = BatteryOptimizationAdvisor.buildPlan(
+            longevityCoach = globalBundle.longevityCoach,
+            thermalExposure = labBundle.thermalExposure,
+            calendarAging = labBundle.calendarAging,
+            socWindow = labBundle.socWindow,
+            trickleSoak = rangeBundle.trickleSoak,
+            chargingSources = rangeBundle.chargingSources,
+            networkComparison = labBundle.networkDrainComparison,
+            displayPower = labBundle.displayPower,
+            dozeReport = globalBundle.dozeReport,
+            powerSaveRoi = labBundle.powerSaveRoi,
+            voltageProfile = labBundle.voltageProfile
         )
         AnalyticsUiState(
+            selectedCategory = category,
             selectedRange = rangeBundle.range,
             summary = rangeBundle.summary,
             samples = rangeBundle.samples,
@@ -302,14 +397,26 @@ class AnalyticsViewModel(
             healthReport = globalBundle.healthReport,
             longevityCoach = globalBundle.longevityCoach,
             overnightScorecard = globalBundle.overnightScorecard,
-            hasUsageAccess = appNetBundle.hasUsageAccess,
-            appDrainItems = appNetBundle.appDrainItems,
-            networkDrainComparison = appNetBundle.networkDrainComparison,
-            thermalExposure = appNetBundle.thermalExposure,
-            internalResistance = appNetBundle.internalResistance,
+            hasUsageAccess = labBundle.hasUsageAccess,
+            appDrainItems = labBundle.appDrainItems,
+            networkDrainComparison = labBundle.networkDrainComparison,
+            thermalExposure = labBundle.thermalExposure,
+            internalResistance = labBundle.internalResistance,
             weeklyBreakdown = globalBundle.weeklyBreakdown,
             energyCost = rangeBundle.energyCost,
-            insights = insights
+            insights = insights,
+            rulForecast = rulForecast,
+            calendarAging = labBundle.calendarAging,
+            socWindow = labBundle.socWindow,
+            voltageProfile = labBundle.voltageProfile,
+            icaReport = labBundle.icaReport,
+            chargingSources = rangeBundle.chargingSources,
+            trickleSoak = rangeBundle.trickleSoak,
+            hourlyHeatmap = labBundle.hourlyHeatmap,
+            displayPower = labBundle.displayPower,
+            dozeReport = globalBundle.dozeReport,
+            powerSaveRoi = labBundle.powerSaveRoi,
+            optimizationPlan = optimizationPlan
         )
     }.stateIn(
         scope = viewModelScope,
@@ -317,21 +424,56 @@ class AnalyticsViewModel(
         initialValue = AnalyticsUiState()
     )
 
-    private suspend fun computeThermalAndResistance(
-        sinceMs: Long
-    ): Pair<ThermalExposureReport, InternalResistanceEstimate?> = withContext(Dispatchers.IO) {
+    private suspend fun computeSampleLabMetrics(
+        sinceMs: Long,
+        designCapacityMah: Int
+    ): SampleLabBundle = withContext(Dispatchers.IO) {
         try {
             val windowSamples = batteryRepository.getSamplesWindowChronological(
                 sinceMs = sinceMs,
                 limit = MAX_ANALYTICS_SAMPLES
             )
+            val windowSessions = batteryRepository.observeSessionsSince(sinceMs).first()
             val thermal = ThermalExposureAnalyzer.analyze(windowSamples)
             val resistance = InternalResistanceEstimator.estimate(windowSamples)
-            thermal to resistance
+            val calendarAging = CalendarAgingAnalyzer.analyze(windowSamples)
+            val socWindow = SocWindowAnalyzer.analyze(windowSamples, windowSessions)
+            val voltageProfile = VoltageProfileAnalyzer.analyze(windowSamples, resistance?.medianMilliohms)
+            val icaReport = IncrementalCapacityAnalyzer.analyze(windowSamples, windowSessions)
+            val hourlyHeatmap = HourlyDrainHeatmapAnalyzer.analyze(windowSamples)
+            val displayPower = DisplayPowerAnalyzer.analyze(windowSamples, designCapacityMah)
+            val powerSaveRoi = PowerSaveRoiAnalyzer.analyze(windowSamples, designCapacityMah)
+            SampleLabBundle(
+                hasUsageAccess = false,
+                appDrainItems = emptyList(),
+                networkDrainComparison = NetworkDrainAnalyzer.analyze(emptyList(), designCapacityMah),
+                thermalExposure = thermal,
+                internalResistance = resistance,
+                calendarAging = calendarAging,
+                socWindow = socWindow,
+                voltageProfile = voltageProfile,
+                icaReport = icaReport,
+                hourlyHeatmap = hourlyHeatmap,
+                displayPower = displayPower,
+                powerSaveRoi = powerSaveRoi
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
-            ThermalExposureAnalyzer.analyze(emptyList()) to null
+            SampleLabBundle(
+                hasUsageAccess = false,
+                appDrainItems = emptyList(),
+                networkDrainComparison = NetworkDrainAnalyzer.analyze(emptyList(), designCapacityMah),
+                thermalExposure = ThermalExposureAnalyzer.analyze(emptyList()),
+                internalResistance = null,
+                calendarAging = CalendarAgingAnalyzer.analyze(emptyList()),
+                socWindow = SocWindowAnalyzer.analyze(emptyList(), emptyList()),
+                voltageProfile = VoltageProfileAnalyzer.analyze(emptyList()),
+                icaReport = IncrementalCapacityAnalyzer.analyze(emptyList()),
+                hourlyHeatmap = HourlyDrainHeatmapAnalyzer.analyze(emptyList()),
+                displayPower = DisplayPowerAnalyzer.analyze(emptyList(), designCapacityMah),
+                powerSaveRoi = PowerSaveRoiAnalyzer.analyze(emptyList(), designCapacityMah)
+            )
         }
     }
 
@@ -388,6 +530,10 @@ class AnalyticsViewModel(
         }
     }
 
+    fun selectCategory(category: AnalyticsCategory) {
+        selectedCategory.value = category
+    }
+
     fun selectRange(range: AnalyticsRange) {
         selectedRange.value = range
     }
@@ -401,6 +547,52 @@ class AnalyticsViewModel(
     }
 
     fun createUsageAccessIntent() = appUsageReader.createUsageAccessSettingsIntent()
+
+    fun shareDiagnosticReport(context: Context) {
+        viewModelScope.launch {
+            try {
+                val state = uiState.value
+                val live = batteryRepository.liveReading.value
+                val reportText = BatteryDiagnosticReportGenerator.generateMarkdown(
+                    DiagnosticReportInput(
+                        deviceName = FormatUtils.formatDeviceName(Build.MANUFACTURER, Build.MODEL),
+                        androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                        appVersion = "v${BuildConfig.VERSION_NAME}",
+                        designCapacityMah = state.designCapacityMah,
+                        hardwareCycleCount = live?.cycleCount,
+                        healthReport = state.healthReport,
+                        rulForecast = state.rulForecast,
+                        internalResistance = state.internalResistance,
+                        calendarAging = state.calendarAging,
+                        socWindow = state.socWindow,
+                        voltageProfile = state.voltageProfile,
+                        icaReport = state.icaReport,
+                        thermalExposure = state.thermalExposure,
+                        trickleSoak = state.trickleSoak,
+                        chargingSources = state.chargingSources,
+                        networkComparison = state.networkDrainComparison,
+                        displayPower = state.displayPower,
+                        dozeReport = state.dozeReport,
+                        powerSaveRoi = state.powerSaveRoi,
+                        hourlyHeatmap = state.hourlyHeatmap,
+                        optimizationPlan = state.optimizationPlan
+                    )
+                )
+                val subject = context.getString(R.string.diagnostic_report_subject)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+                    putExtra(Intent.EXTRA_TEXT, reportText)
+                }
+                val chooser = Intent.createChooser(shareIntent, subject)
+                _shareEvents.emit(ReportCardShareEvent.LaunchShare(chooser))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _shareEvents.emit(ReportCardShareEvent.Error(t.message ?: "Error"))
+            }
+        }
+    }
 
     fun shareReportCard(context: Context) {
         viewModelScope.launch {

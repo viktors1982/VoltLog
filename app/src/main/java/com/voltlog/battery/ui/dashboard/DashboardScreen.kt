@@ -31,9 +31,11 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -87,9 +89,16 @@ import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.BypassPowerMode
+import com.voltlog.battery.domain.BypassPowerStatus
+import com.voltlog.battery.domain.CRatePlatingStatus
+import com.voltlog.battery.domain.CRateTier
 import com.voltlog.battery.domain.ChargingClassification
+import com.voltlog.battery.domain.LithiumPlatingRisk
+import com.voltlog.battery.domain.LiveThermalAndSpikeStatus
 import com.voltlog.battery.domain.SinceLastChargeAnchorType
 import com.voltlog.battery.domain.SinceLastChargeStats
+import com.voltlog.battery.domain.ThermalVelocityTrend
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkSheet
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
@@ -310,7 +319,10 @@ fun DashboardScreen(
                     eta80 = state.eta.minutesTo80,
                     etaEmpty = state.eta.minutesToEmpty,
                     dualCellMode = state.settings.dualCellMode,
-                    chargingClassification = state.chargingClassification
+                    chargingClassification = state.chargingClassification,
+                    cRateStatus = state.cRateStatus,
+                    bypassStatus = state.bypassStatus,
+                    thermalAndSpike = state.thermalAndSpike
                 )
             }
 
@@ -400,7 +412,8 @@ fun DashboardScreen(
             liveDrawWatts = liveDischargeW,
             liveChargeWatts = liveChargeW,
             savedBenchmarks = state.savedBenchmarks,
-            onDismiss = { showCalculatorSheet = false }
+            onDismiss = { showCalculatorSheet = false },
+            temperatureUnit = state.settings.temperatureUnit
         )
     }
 }
@@ -914,7 +927,10 @@ private fun HeroBatteryCard(
     eta80: Long?,
     etaEmpty: Long?,
     dualCellMode: Boolean = false,
-    chargingClassification: ChargingClassification? = null
+    chargingClassification: ChargingClassification? = null,
+    cRateStatus: CRatePlatingStatus? = null,
+    bypassStatus: BypassPowerStatus? = null,
+    thermalAndSpike: LiveThermalAndSpikeStatus? = null
 ) {
     val semantic = LocalVoltLogColors.current
     val mode = reading?.mode ?: SessionMode.DISCHARGING_ACTIVE
@@ -998,11 +1014,20 @@ private fun HeroBatteryCard(
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
             )
 
-            // Contextual live rate & ETA footer (resolve stringResource in @Composable scope)
+            // Contextual live rate, ETA, OS Kernel ETA & negotiated USB-PD ceiling footer
             val rateLabel = stringResource(R.string.metric_live_rate)
             val eta80Label = stringResource(R.string.metric_eta_80)
             val etaFullLabel = stringResource(R.string.metric_eta_full)
             val etaEmptyLabel = stringResource(R.string.metric_eta_empty)
+            val osEtaText = reading?.osChargeTimeRemainingMs?.takeIf { it >= 60_000L }?.let { ms ->
+                stringResource(R.string.live_os_eta, FormatUtils.formatEtaMinutes(ms / 60_000L))
+            }
+            val negMaxW = reading?.negotiatedMaxPowerW
+            val negotiatedText = if (reading?.mode == SessionMode.CHARGING && negMaxW != null) {
+                stringResource(R.string.live_negotiated_max, negMaxW)
+            } else {
+                null
+            }
             val footerItems = buildList {
                 if (liveRatePercentPerHour != null) {
                     add("$rateLabel: ${FormatUtils.formatRatePctPerHour(liveRatePercentPerHour)}")
@@ -1012,6 +1037,12 @@ private fun HeroBatteryCard(
                 }
                 if (etaFull != null) {
                     add("$etaFullLabel: ${FormatUtils.formatEtaMinutes(etaFull)}")
+                }
+                if (osEtaText != null) {
+                    add(osEtaText)
+                }
+                if (negotiatedText != null) {
+                    add(negotiatedText)
                 }
                 if (etaEmpty != null) {
                     add("$etaEmptyLabel: ${FormatUtils.formatEtaMinutes(etaEmpty)}")
@@ -1026,15 +1057,82 @@ private fun HeroBatteryCard(
             }
 
             val showThermalPill = reading != null && reading.thermalState != ThermalState.UNKNOWN
-            if (showThermalPill || dualCellMode || chargingClassification != null) {
+            val showBypassPill = bypassStatus != null && bypassStatus.mode != BypassPowerMode.INACTIVE
+            val showCRatePill = cRateStatus != null && cRateStatus.tier != CRateTier.IDLE
+            val showPlatingPill = cRateStatus != null &&
+                (cRateStatus.platingRisk == LithiumPlatingRisk.ELEVATED || cRateStatus.platingRisk == LithiumPlatingRisk.CRITICAL)
+            val showThermalTrendPill = thermalAndSpike != null && thermalAndSpike.trend != ThermalVelocityTrend.STABLE
+            val showSpikePill = thermalAndSpike?.isPowerSpike == true
+            if (showThermalPill || dualCellMode || chargingClassification != null ||
+                showBypassPill || showCRatePill || showPlatingPill || showThermalTrendPill || showSpikePill
+            ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (showBypassPill) {
+                        val (bypassText, bypassColor) = when (bypassStatus!!.mode) {
+                            BypassPowerMode.LIMIT_80_BYPASS ->
+                                stringResource(R.string.live_bypass_80_badge) to semantic.charging
+                            BypassPowerMode.THERMAL_PAUSE ->
+                                stringResource(R.string.live_bypass_thermal_badge) to semantic.tempAmber
+                            BypassPowerMode.FULL_FLOAT_HOLD ->
+                                stringResource(R.string.live_bypass_full_badge) to semantic.full
+                            BypassPowerMode.INACTIVE -> "" to semantic.full
+                        }
+                        if (bypassText.isNotEmpty()) {
+                            StatusPillBadge(text = bypassText, color = bypassColor)
+                        }
+                    }
                     if (chargingClassification != null) {
                         StatusPillBadge(
                             text = chargingTierLabel(chargingClassification.tier),
                             color = FormatUtils.chargingTierColor(chargingClassification.tier, semantic)
+                        )
+                    }
+                    if (showCRatePill) {
+                        val cStatus = cRateStatus!!
+                        val cColor = when (cStatus.tier) {
+                            CRateTier.GENTLE -> semantic.charging
+                            CRateTier.MODERATE -> semantic.full
+                            CRateTier.FAST -> semantic.tempAmber
+                            CRateTier.EXTREME -> semantic.tempHotRed
+                            CRateTier.IDLE -> semantic.idle
+                        }
+                        StatusPillBadge(
+                            text = stringResource(R.string.live_crate_badge, cStatus.cRate),
+                            color = cColor
+                        )
+                    }
+                    if (showPlatingPill) {
+                        StatusPillBadge(
+                            text = stringResource(R.string.live_plating_risk_badge),
+                            color = if (cRateStatus!!.platingRisk == LithiumPlatingRisk.CRITICAL) {
+                                semantic.tempHotRed
+                            } else {
+                                semantic.tempAmber
+                            }
+                        )
+                    }
+                    if (showThermalTrendPill) {
+                        val tStatus = thermalAndSpike!!
+                        val (trendText, trendColor) = when (tStatus.trend) {
+                            ThermalVelocityTrend.HEATING_FAST ->
+                                stringResource(R.string.live_thermal_heating_fast, tStatus.tempSlopeCPerMin) to semantic.tempHotRed
+                            ThermalVelocityTrend.WARMING ->
+                                stringResource(R.string.live_thermal_warming, tStatus.tempSlopeCPerMin) to semantic.tempAmber
+                            ThermalVelocityTrend.COOLING ->
+                                stringResource(R.string.live_thermal_cooling, tStatus.tempSlopeCPerMin) to semantic.charging
+                            ThermalVelocityTrend.STABLE -> "" to semantic.idle
+                        }
+                        if (trendText.isNotEmpty()) {
+                            StatusPillBadge(text = trendText, color = trendColor)
+                        }
+                    }
+                    if (showSpikePill && thermalAndSpike?.spikeRatioVsBaseline != null) {
+                        StatusPillBadge(
+                            text = stringResource(R.string.live_power_spike_badge, thermalAndSpike.spikeRatioVsBaseline),
+                            color = semantic.tempHotRed
                         )
                     }
                     if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
@@ -1056,6 +1154,17 @@ private fun HeroBatteryCard(
                         StatusPillBadge(
                             text = stringResource(R.string.dual_cell_active_badge),
                             color = semantic.full
+                        )
+                    }
+                    if (reading?.isDeviceIdleMode == true) {
+                        StatusPillBadge(
+                            text = stringResource(R.string.live_doze_deep),
+                            color = semantic.idle
+                        )
+                    } else if (reading?.isDeviceLightIdleMode == true) {
+                        StatusPillBadge(
+                            text = stringResource(R.string.live_doze_light),
+                            color = semantic.idle
                         )
                     }
                 }
@@ -1171,6 +1280,37 @@ private fun TelemetryMetricsGrid(
                 subtitle = reading?.technology ?: "Li-ion",
                 icon = Icons.Rounded.DataUsage,
                 accentColor = semantic.idle,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // v3.0: Hardware Remaining Energy (Wh) & Live Display Telemetry (Brightness % • Refresh Hz)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val nominalWh = (designCapacityMah / 1000.0) * 3.85
+            MetricTileCard(
+                label = stringResource(R.string.metric_energy_wh),
+                value = FormatUtils.formatWh(reading?.remainingEnergyWh),
+                subtitle = "${FormatUtils.formatWh(nominalWh)} nom.",
+                icon = Icons.Rounded.EnergySavingsLeaf,
+                accentColor = semantic.charging,
+                modifier = Modifier.weight(1f)
+            )
+            val dispVal = when {
+                reading?.brightnessPercent != null && reading.refreshRateHz != null ->
+                    "${reading.brightnessPercent}% • ${reading.refreshRateHz} Hz"
+                reading?.brightnessPercent != null -> "${reading.brightnessPercent}%"
+                reading?.refreshRateHz != null -> "${reading.refreshRateHz} Hz"
+                else -> "—"
+            }
+            MetricTileCard(
+                label = stringResource(R.string.metric_display_live),
+                value = dispVal,
+                subtitle = stringResource(R.string.metric_display_subtitle),
+                icon = Icons.Rounded.Brightness6,
+                accentColor = semantic.tempAmber,
                 modifier = Modifier.weight(1f)
             )
         }

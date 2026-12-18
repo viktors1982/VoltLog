@@ -27,7 +27,8 @@ object BatteryDataExporter {
     private const val SAMPLES_CSV_HEADER =
         "timestamp_iso,timestamp_ms,elapsed_realtime_ms,uptime_ms,session_id,mode,level_pct," +
             "current_now_ma,current_avg_ma,power_mw,voltage_mv,temp_c,charge_counter_mah," +
-            "plug_type,charge_status,health,screen_on,power_save,cycle_count,raw_current_now,network_type"
+            "plug_type,charge_status,health,screen_on,power_save,cycle_count,raw_current_now,network_type," +
+            "brightness_pct,refresh_hz,energy_counter_nwh"
 
     private const val SESSIONS_CSV_HEADER =
         "session_id,mode,plug_type,is_active,start_iso,end_iso,duration_sec,awake_sec," +
@@ -67,7 +68,10 @@ object BatteryDataExporter {
             out.append(s.isPowerSaveMode.toString()).append(',')
             out.append(s.cycleCount?.toString().orEmpty()).append(',')
             out.append(s.rawCurrentNow?.toString().orEmpty()).append(',')
-            out.append(csvField(s.networkType.name))
+            out.append(csvField(s.networkType.name)).append(',')
+            out.append(s.brightnessPercent?.toString().orEmpty()).append(',')
+            out.append(s.refreshRateHz?.toString().orEmpty()).append(',')
+            out.append(s.energyCounterNwh?.toString().orEmpty())
             out.append('\n')
         }
     }
@@ -435,8 +439,12 @@ object BatteryDataExporter {
         out.append("\"chargeCounterUah\":").append(jsonNumber(s.chargeCounterUah)).append(',')
         out.append("\"plug\":").append(jsonString(s.plugType.name)).append(',')
         out.append("\"screenOn\":").append(s.isScreenOn.toString()).append(',')
+        out.append("\"powerSave\":").append(s.isPowerSaveMode.toString()).append(',')
         out.append("\"rawCurrent\":").append(jsonNumber(s.rawCurrentNow?.toLong())).append(',')
-        out.append("\"networkType\":").append(jsonString(s.networkType.name))
+        out.append("\"networkType\":").append(jsonString(s.networkType.name)).append(',')
+        out.append("\"brightnessPct\":").append(jsonNumber(s.brightnessPercent?.toLong())).append(',')
+        out.append("\"refreshHz\":").append(jsonNumber(s.refreshRateHz?.toLong())).append(',')
+        out.append("\"energyCounterNwh\":").append(jsonNumber(s.energyCounterNwh))
         out.append("}")
     }
 

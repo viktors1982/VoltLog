@@ -14,6 +14,10 @@ import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
+import com.voltlog.battery.domain.ChargingSessionScore
+import com.voltlog.battery.domain.ChargingSessionScorer
+import com.voltlog.battery.domain.IncrementalCapacityAnalyzer
+import com.voltlog.battery.domain.IncrementalCapacityReport
 import com.voltlog.battery.domain.InternalResistanceEstimate
 import com.voltlog.battery.domain.InternalResistanceEstimator
 import com.voltlog.battery.domain.SessionComparator
@@ -35,7 +39,8 @@ import kotlinx.coroutines.launch
 
 data class SessionListItem(
     val session: BatterySessionEntity,
-    val metrics: SessionComputedMetrics
+    val metrics: SessionComputedMetrics,
+    val chargingScore: ChargingSessionScore? = null
 )
 
 data class SessionsUiState(
@@ -57,6 +62,8 @@ data class SessionDetailUiState(
     val chartSamples: List<BatterySampleEntity> = emptyList(),
     val recentSamples: List<BatterySampleEntity> = emptyList(),
     val internalResistance: InternalResistanceEstimate? = null,
+    val chargingScore: ChargingSessionScore? = null,
+    val icaReport: IncrementalCapacityReport? = null,
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 )
 
@@ -112,7 +119,12 @@ class SessionsViewModel(
                 metrics = BatteryAnalyticsEngine.computeSessionMetrics(
                     session = session,
                     designCapacityMah = settings.designCapacityMah
-                )
+                ),
+                chargingScore = if (session.mode == SessionMode.CHARGING) {
+                    ChargingSessionScorer.score(session, settings.designCapacityMah)
+                } else {
+                    null
+                }
             )
         }
         val validIds = filterState.selectedCompareIds.filter { id ->
@@ -213,17 +225,20 @@ class SessionsViewModel(
         val sessionFlow = batteryRepository.observeSessionById(sessionId)
         // Estimate internal resistance from raw (non-downsampled) samples so long sessions
         // retain short-interval (<=60s) load transitions required by Ohm's law.
-        val resistanceFlow = sessionFlow
+        val rawDiagnosticsFlow = sessionFlow
             .map { it?.sampleCount ?: 0 }
             .distinctUntilChanged()
             .mapLatest { count ->
                 if (count < 2) {
-                    null
+                    null to null
                 } else {
                     val rawSamples = runCatching {
                         batteryRepository.getSamplesForSession(sessionId, limit = MAX_RESISTANCE_SAMPLES)
                     }.getOrDefault(emptyList())
-                    InternalResistanceEstimator.estimate(rawSamples)
+                    val ir = InternalResistanceEstimator.estimate(rawSamples)
+                    val ica = IncrementalCapacityAnalyzer.analyze(rawSamples)
+                        .takeIf { it.peakVoltageMv != null }
+                    ir to ica
                 }
             }
             .flowOn(Dispatchers.Default)
@@ -232,9 +247,12 @@ class SessionsViewModel(
             sessionFlow,
             batteryRepository.observeChartSamplesForSession(sessionId),
             batteryRepository.observeRecentSamplesForSession(sessionId),
-            resistanceFlow,
+            rawDiagnosticsFlow,
             settingsRepository.settingsFlow
-        ) { session, chartSamples, recentSamples, resistance, settings ->
+        ) { session, chartSamples, recentSamples, (resistance, ica), settings ->
+            val chargeScore = session?.takeIf { it.mode == SessionMode.CHARGING }?.let {
+                ChargingSessionScorer.score(it, settings.designCapacityMah, chartSamples)
+            }
             SessionDetailUiState(
                 isLoaded = true,
                 session = session,
@@ -244,6 +262,8 @@ class SessionsViewModel(
                 chartSamples = chartSamples,
                 recentSamples = recentSamples,
                 internalResistance = resistance,
+                chargingScore = chargeScore,
+                icaReport = ica,
                 temperatureUnit = settings.temperatureUnit
             )
         }

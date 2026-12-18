@@ -4,8 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.voltlog.battery.R
+import com.voltlog.battery.data.model.AnalyticsCategory
 import com.voltlog.battery.data.model.AppThemeMode
+import com.voltlog.battery.data.model.BatteryChargingPolicy
 import com.voltlog.battery.data.model.BatteryHealthState
+import com.voltlog.battery.data.model.BatteryPartStatus
 import com.voltlog.battery.data.model.DetectedPolarity
 import com.voltlog.battery.data.model.EnergyCurrency
 import com.voltlog.battery.data.model.HudMetricMode
@@ -16,11 +19,16 @@ import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.SessionPresetTag
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.BatteryLifecycleStage
 import com.voltlog.battery.domain.BenchmarkGrade
+import com.voltlog.battery.domain.CalendarAgingRisk
+import com.voltlog.battery.domain.ChargeQualityGrade
 import com.voltlog.battery.domain.ChargingSpeedTier
+import com.voltlog.battery.domain.FuelGaugeHealth
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.OvernightGrade
 import com.voltlog.battery.domain.ResistanceCondition
+import com.voltlog.battery.domain.SoakRiskGrade
 import com.voltlog.battery.ui.theme.DarkVoltLogSemanticColors
 import com.voltlog.battery.ui.theme.VoltLogSemanticColors
 import java.time.Instant
@@ -328,6 +336,62 @@ object FormatUtils {
         SessionMode.IDLE_SCREEN_OFF -> colors.idle
         SessionMode.FULL_PLUGGED -> colors.full
     }
+
+    fun chargeQualityGradeColor(
+        grade: ChargeQualityGrade,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (grade) {
+        ChargeQualityGrade.A_PLUS -> colors.charging
+        ChargeQualityGrade.A -> colors.full
+        ChargeQualityGrade.B -> colors.idle
+        ChargeQualityGrade.C -> colors.tempAmber
+        ChargeQualityGrade.D -> colors.tempHotRed
+    }
+
+    fun soakGradeColor(
+        grade: SoakRiskGrade,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (grade) {
+        SoakRiskGrade.A_PLUS -> colors.charging
+        SoakRiskGrade.A -> colors.full
+        SoakRiskGrade.B -> colors.idle
+        SoakRiskGrade.C -> colors.tempAmber
+        SoakRiskGrade.D -> colors.tempHotRed
+    }
+
+    fun calendarRiskColor(
+        risk: CalendarAgingRisk,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (risk) {
+        CalendarAgingRisk.OPTIMAL -> colors.charging
+        CalendarAgingRisk.MODERATE -> colors.full
+        CalendarAgingRisk.ELEVATED -> colors.tempAmber
+        CalendarAgingRisk.HIGH -> colors.tempHotRed
+    }
+
+    fun lifecycleStageColor(
+        stage: BatteryLifecycleStage,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (stage) {
+        BatteryLifecycleStage.FRESH -> colors.charging
+        BatteryLifecycleStage.STEADY_DECLINE -> colors.full
+        BatteryLifecycleStage.APPROACHING_KNEE -> colors.tempAmber
+        BatteryLifecycleStage.PAST_KNEE -> colors.tempHotRed
+    }
+
+    fun fuelGaugeColor(
+        health: FuelGaugeHealth,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (health) {
+        FuelGaugeHealth.CALIBRATED -> colors.charging
+        FuelGaugeHealth.MINOR_DRIFT -> colors.tempAmber
+        FuelGaugeHealth.RECALIBRATION_RECOMMENDED -> colors.tempHotRed
+    }
+
+    fun formatWh(wh: Double?, locale: Locale = Locale.getDefault()): String {
+        if (wh == null || !wh.isFinite()) return "—"
+        return String.format(locale, "%.1f Wh", wh)
+    }
 }
 
 @Composable
@@ -451,4 +515,30 @@ fun hudSizeModeLabel(mode: HudSizeMode): String = when (mode) {
     HudSizeMode.COMPACT -> stringResource(R.string.hud_size_compact)
     HudSizeMode.NORMAL -> stringResource(R.string.hud_size_normal)
     HudSizeMode.LARGE -> stringResource(R.string.hud_size_large)
+}
+
+@Composable
+fun chargingPolicyLabel(policy: BatteryChargingPolicy): String = when (policy) {
+    BatteryChargingPolicy.DEFAULT -> stringResource(R.string.policy_default)
+    BatteryChargingPolicy.ADAPTIVE_AC -> stringResource(R.string.policy_adaptive_ac)
+    BatteryChargingPolicy.ADAPTIVE_AON -> stringResource(R.string.policy_adaptive_aon)
+    BatteryChargingPolicy.ADAPTIVE_LONGLIFE -> stringResource(R.string.policy_adaptive_longlife)
+    BatteryChargingPolicy.STATIC_CAP -> stringResource(R.string.policy_static_cap)
+    BatteryChargingPolicy.UNKNOWN -> stringResource(R.string.health_unknown)
+}
+
+@Composable
+fun partStatusLabel(status: BatteryPartStatus): String = when (status) {
+    BatteryPartStatus.ORIGINAL -> stringResource(R.string.part_original)
+    BatteryPartStatus.REPLACED -> stringResource(R.string.part_replaced)
+    BatteryPartStatus.UNSUPPORTED -> stringResource(R.string.part_unsupported)
+    BatteryPartStatus.UNKNOWN -> stringResource(R.string.health_unknown)
+}
+
+@Composable
+fun analyticsCategoryLabel(category: AnalyticsCategory): String = when (category) {
+    AnalyticsCategory.OVERVIEW -> stringResource(R.string.analytics_cat_overview)
+    AnalyticsCategory.HEALTH_LAB -> stringResource(R.string.analytics_cat_health_lab)
+    AnalyticsCategory.DRAIN_SLEEP -> stringResource(R.string.analytics_cat_drain_sleep)
+    AnalyticsCategory.CHARGING_HEAT -> stringResource(R.string.analytics_cat_charging_heat)
 }

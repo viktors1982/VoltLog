@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
@@ -63,6 +64,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.R
+import com.voltlog.battery.data.model.AnalyticsCategory
 import com.voltlog.battery.data.model.AnalyticsRange
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryHealthReport
@@ -80,6 +82,7 @@ import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.ModeBreakdownBar
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
+import com.voltlog.battery.ui.components.analyticsCategoryLabel
 import com.voltlog.battery.ui.components.healthConfidenceLabel
 import com.voltlog.battery.ui.components.networkTypeLabel
 import com.voltlog.battery.ui.components.resistanceConditionLabel
@@ -142,6 +145,12 @@ fun AnalyticsScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.shareDiagnosticReport(context) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Description,
+                            contentDescription = stringResource(R.string.action_share_diagnostic_report)
+                        )
+                    }
                     IconButton(onClick = { viewModel.shareReportCard(context) }) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
@@ -152,6 +161,7 @@ fun AnalyticsScreen(
             )
         }
     ) { innerPadding ->
+        val cat = state.selectedCategory
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -159,53 +169,25 @@ fun AnalyticsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // v2.2: Smart Battery Insights Feed
-            if (state.insights.isNotEmpty()) {
-                item {
-                    SmartInsightsCard(
-                        insights = state.insights,
-                        temperatureUnit = state.temperatureUnit
-                    )
+            // v3.0: Clean category filter tabs to eliminate clutter across 22+ analytics modules
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AnalyticsCategory.entries.forEach { category ->
+                        FilterChip(
+                            selected = cat == category,
+                            onClick = { viewModel.selectCategory(category) },
+                            label = { Text(text = analyticsCategoryLabel(category)) }
+                        )
+                    }
                 }
             }
 
-            // Phase 1B + v2.2: Multi-session Battery Health, Wear & Internal Resistance
-            val healthReport = state.healthReport
-            if (healthReport != null) {
-                item {
-                    BatteryHealthCard(
-                        report = healthReport,
-                        designCapacityMah = state.designCapacityMah,
-                        internalResistance = state.internalResistance
-                    )
-                }
-            }
-
-            // v2.2: Battery Longevity Coach & 80% Habit Streak
-            val coach = state.longevityCoach
-            if (coach != null) {
-                item {
-                    LongevityCoachCard(report = coach)
-                }
-            }
-
-            // v2.2: 7-Day Daily SoT & Charge Breakdown
-            val weekly = state.weeklyBreakdown
-            if (weekly != null) {
-                item {
-                    WeeklyBreakdownCard(breakdown = weekly)
-                }
-            }
-
-            // Phase 3G: Overnight Standby Scorecard (>= 3h screen-off idle)
-            val overnight = state.overnightScorecard
-            if (overnight != null) {
-                item {
-                    OvernightScorecardCard(scorecard = overnight)
-                }
-            }
-
-            // Range filter selector
+            // Range filter selector (always near the top so users can slice 6h / 24h / 7d / 30d cleanly)
             item {
                 Row(
                     modifier = Modifier
@@ -229,50 +211,190 @@ fun AnalyticsScreen(
                 }
             }
 
-            // v2.2: Thermal Exposure & Longevity Score (range-filtered)
-            val thermal = state.thermalExposure
-            if (thermal != null) {
-                item {
-                    ThermalExposureCard(
-                        report = thermal,
-                        temperatureUnit = state.temperatureUnit
-                    )
-                }
-            }
-
-            // v2.2: Electricity Cost, kWh & CO2 Tracker (range-filtered)
-            val energyCost = state.energyCost
-            if (energyCost != null) {
-                item {
-                    EnergyCostCard(
-                        summary = energyCost,
-                        currency = state.energyCurrency
-                    )
-                }
-            }
-
-            // Wi-Fi vs 5G vs 4G Radio Drain Comparison
-            item {
-                NetworkDrainComparisonCard(
-                    comparison = state.networkDrainComparison
-                )
-            }
-
-            // Phase 3F: Per-App Drain Attribution (opt-in Usage Access)
-            item {
-                AppDrainSectionCard(
-                    hasUsageAccess = state.hasUsageAccess,
-                    items = state.appDrainItems,
-                    onEnableUsageAccess = {
-                        runCatching { context.startActivity(viewModel.createUsageAccessIntent()) }
+            // v3.0: Personalized Battery Optimization Advisor & Care Score (Overview)
+            if (cat == AnalyticsCategory.OVERVIEW) {
+                state.optimizationPlan?.let { plan ->
+                    item {
+                        OptimizationActionPlanCard(
+                            plan = plan,
+                            temperatureUnit = state.temperatureUnit
+                        )
                     }
-                )
+                }
+
+                // v2.2: Smart Battery Insights Feed
+                if (state.insights.isNotEmpty()) {
+                    item {
+                        SmartInsightsCard(
+                            insights = state.insights,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+            }
+
+            // Battery Health, Internal Resistance, RUL & Longevity Coach (Overview + Health Lab)
+            if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.HEALTH_LAB) {
+                val healthReport = state.healthReport
+                if (healthReport != null) {
+                    item {
+                        BatteryHealthCard(
+                            report = healthReport,
+                            designCapacityMah = state.designCapacityMah,
+                            internalResistance = state.internalResistance
+                        )
+                    }
+                }
+
+                state.rulForecast?.let { rul ->
+                    item {
+                        BatteryRulForecastCard(forecast = rul)
+                    }
+                }
+
+                val coach = state.longevityCoach
+                if (coach != null) {
+                    item {
+                        LongevityCoachCard(report = coach)
+                    }
+                }
+            }
+
+            // Deep Electrochemical Health Lab cards (Health Lab)
+            if (cat == AnalyticsCategory.HEALTH_LAB) {
+                state.calendarAging?.let { cal ->
+                    item {
+                        CalendarAgingCard(report = cal)
+                    }
+                }
+                state.socWindow?.let { soc ->
+                    item {
+                        SocWindowCard(report = soc)
+                    }
+                }
+                state.voltageProfile?.let { vp ->
+                    item {
+                        VoltageProfileCard(report = vp)
+                    }
+                }
+                state.icaReport?.let { ica ->
+                    item {
+                        IncrementalCapacityCard(report = ica)
+                    }
+                }
+            }
+
+            // 7-Day Daily Breakdown & Overnight Scorecard (Overview + Drain & Sleep)
+            if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.DRAIN_SLEEP) {
+                val weekly = state.weeklyBreakdown
+                if (weekly != null) {
+                    item {
+                        WeeklyBreakdownCard(breakdown = weekly)
+                    }
+                }
+
+                val overnight = state.overnightScorecard
+                if (overnight != null) {
+                    item {
+                        OvernightScorecardCard(scorecard = overnight)
+                    }
+                }
+
+                state.dozeReport?.takeIf { it.idleSessionCount > 0 || it.overnightHistory.isNotEmpty() }?.let { doze ->
+                    item {
+                        DozeTrendCard(report = doze)
+                    }
+                }
+            }
+
+            // Charging & Thermal Intelligence (Charging & Heat + key Thermal on Overview)
+            if (cat == AnalyticsCategory.CHARGING_HEAT || cat == AnalyticsCategory.OVERVIEW) {
+                val thermal = state.thermalExposure
+                if (thermal != null) {
+                    item {
+                        ThermalExposureCard(
+                            report = thermal,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+            }
+
+            if (cat == AnalyticsCategory.CHARGING_HEAT) {
+                state.trickleSoak?.let { soak ->
+                    item {
+                        TrickleSoakCard(report = soak)
+                    }
+                }
+
+                state.chargingSources?.let { sources ->
+                    item {
+                        ChargingSourcesCard(
+                            comparison = sources,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+
+                val energyCost = state.energyCost
+                if (energyCost != null) {
+                    item {
+                        EnergyCostCard(
+                            summary = energyCost,
+                            currency = state.energyCurrency
+                        )
+                    }
+                }
+            }
+
+            // Drain, Display, Radio & Battery Saver ROI (Drain & Sleep + key radio on Overview)
+            if (cat == AnalyticsCategory.DRAIN_SLEEP) {
+                state.hourlyHeatmap?.let { hm ->
+                    item {
+                        HourlyHeatmapCard(
+                            heatmap = hm,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+
+                state.displayPower?.let { dp ->
+                    item {
+                        DisplayPowerCard(report = dp)
+                    }
+                }
+
+                state.powerSaveRoi?.let { roi ->
+                    item {
+                        PowerSaveRoiCard(report = roi)
+                    }
+                }
+            }
+
+            if (cat == AnalyticsCategory.DRAIN_SLEEP || cat == AnalyticsCategory.OVERVIEW) {
+                // Wi-Fi vs 5G vs 4G Radio Drain Comparison
+                item {
+                    NetworkDrainComparisonCard(
+                        comparison = state.networkDrainComparison
+                    )
+                }
+
+                // Per-App Drain Attribution (opt-in Usage Access)
+                item {
+                    AppDrainSectionCard(
+                        hasUsageAccess = state.hasUsageAccess,
+                        items = state.appDrainItems,
+                        onEnableUsageAccess = {
+                            runCatching { context.startActivity(viewModel.createUsageAccessIntent()) }
+                        }
+                    )
+                }
             }
 
             val summary = state.summary
             val hasData = state.samples.size >= 2 || (summary != null && summary.totalDurationMs > 0L)
 
-            if (!hasData) {
+            if (!hasData && cat == AnalyticsCategory.OVERVIEW) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -289,45 +411,49 @@ fun AnalyticsScreen(
                         )
                     }
                 }
-            } else {
+            } else if (hasData && (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.DRAIN_SLEEP || cat == AnalyticsCategory.CHARGING_HEAT)) {
                 if (summary != null) {
-                    item {
-                        val semantic = LocalVoltLogColors.current
-                        ModeSummaryCard(
-                            title = stringResource(R.string.summary_discharge_title),
-                            accentColor = semantic.discharging,
-                            summary = summary.discharge,
-                            showDeepSleep = false,
-                            showChargePeaks = false,
-                            temperatureUnit = state.temperatureUnit
-                        )
+                    if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.DRAIN_SLEEP) {
+                        item {
+                            val semantic = LocalVoltLogColors.current
+                            ModeSummaryCard(
+                                title = stringResource(R.string.summary_discharge_title),
+                                accentColor = semantic.discharging,
+                                summary = summary.discharge,
+                                showDeepSleep = false,
+                                showChargePeaks = false,
+                                temperatureUnit = state.temperatureUnit
+                            )
+                        }
+
+                        item {
+                            val semantic = LocalVoltLogColors.current
+                            ModeSummaryCard(
+                                title = stringResource(R.string.summary_idle_title),
+                                accentColor = semantic.idle,
+                                summary = summary.idle,
+                                showDeepSleep = true,
+                                showChargePeaks = false,
+                                temperatureUnit = state.temperatureUnit
+                            )
+                        }
                     }
 
-                    item {
-                        val semantic = LocalVoltLogColors.current
-                        ModeSummaryCard(
-                            title = stringResource(R.string.summary_idle_title),
-                            accentColor = semantic.idle,
-                            summary = summary.idle,
-                            showDeepSleep = true,
-                            showChargePeaks = false,
-                            temperatureUnit = state.temperatureUnit
-                        )
+                    if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.CHARGING_HEAT) {
+                        item {
+                            val semantic = LocalVoltLogColors.current
+                            ModeSummaryCard(
+                                title = stringResource(R.string.summary_charge_title),
+                                accentColor = semantic.charging,
+                                summary = summary.charging,
+                                showDeepSleep = false,
+                                showChargePeaks = true,
+                                temperatureUnit = state.temperatureUnit
+                            )
+                        }
                     }
 
-                    item {
-                        val semantic = LocalVoltLogColors.current
-                        ModeSummaryCard(
-                            title = stringResource(R.string.summary_charge_title),
-                            accentColor = semantic.charging,
-                            summary = summary.charging,
-                            showDeepSleep = false,
-                            showChargePeaks = true,
-                            temperatureUnit = state.temperatureUnit
-                        )
-                    }
-
-                    if (summary.totalDurationMs > 0L) {
+                    if (summary.totalDurationMs > 0L && cat == AnalyticsCategory.OVERVIEW) {
                         item {
                             ChartCardContainer(
                                 title = stringResource(R.string.chart_mode_breakdown)
@@ -344,48 +470,52 @@ fun AnalyticsScreen(
                 }
 
                 if (state.samples.size >= 2) {
-                    item {
-                        ChartCardContainer(
-                            title = stringResource(R.string.chart_level_title)
-                        ) {
-                            BatteryLevelTimelineChart(samples = state.samples)
-                        }
-                    }
-
-                    item {
-                        ChartCardContainer(
-                            title = stringResource(R.string.chart_current_power_title),
-                            headerAction = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(
-                                        selected = !state.showWattsInChart,
-                                        onClick = { viewModel.setShowWatts(false) },
-                                        label = { Text("mA") }
-                                    )
-                                    FilterChip(
-                                        selected = state.showWattsInChart,
-                                        onClick = { viewModel.setShowWatts(true) },
-                                        label = { Text("W") }
-                                    )
-                                }
+                    if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.DRAIN_SLEEP) {
+                        item {
+                            ChartCardContainer(
+                                title = stringResource(R.string.chart_level_title)
+                            ) {
+                                BatteryLevelTimelineChart(samples = state.samples)
                             }
-                        ) {
-                            CurrentOrPowerHistoryChart(
-                                samples = state.samples,
-                                showWatts = state.showWattsInChart
-                            )
+                        }
+
+                        item {
+                            ChartCardContainer(
+                                title = stringResource(R.string.chart_current_power_title),
+                                headerAction = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = !state.showWattsInChart,
+                                            onClick = { viewModel.setShowWatts(false) },
+                                            label = { Text("mA") }
+                                        )
+                                        FilterChip(
+                                            selected = state.showWattsInChart,
+                                            onClick = { viewModel.setShowWatts(true) },
+                                            label = { Text("W") }
+                                        )
+                                    }
+                                }
+                            ) {
+                                CurrentOrPowerHistoryChart(
+                                    samples = state.samples,
+                                    showWatts = state.showWattsInChart
+                                )
+                            }
                         }
                     }
 
-                    item {
-                        val unitSym = if (state.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
-                        ChartCardContainer(
-                            title = stringResource(R.string.chart_temp_title, unitSym)
-                        ) {
-                            TemperatureHistoryChart(
-                                samples = state.samples,
-                                temperatureUnit = state.temperatureUnit
-                            )
+                    if (cat == AnalyticsCategory.OVERVIEW || cat == AnalyticsCategory.CHARGING_HEAT) {
+                        item {
+                            val unitSym = if (state.temperatureUnit == TemperatureUnit.FAHRENHEIT) "°F" else "°C"
+                            ChartCardContainer(
+                                title = stringResource(R.string.chart_temp_title, unitSym)
+                            ) {
+                                TemperatureHistoryChart(
+                                    samples = state.samples,
+                                    temperatureUnit = state.temperatureUnit
+                                )
+                            }
                         }
                     }
                 }

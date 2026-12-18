@@ -41,7 +41,13 @@ data class BatterySampleEntity(
     val cycleCount: Int?,
     val rawCurrentNow: Int?,
     @ColumnInfo(defaultValue = "UNKNOWN")
-    val networkType: NetworkTransportType = NetworkTransportType.UNKNOWN
+    val networkType: NetworkTransportType = NetworkTransportType.UNKNOWN,
+    @ColumnInfo(defaultValue = "NULL")
+    val brightnessPercent: Int? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val refreshRateHz: Int? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val energyCounterNwh: Long? = null
 ) {
     val temperatureC: Double
         get() = temperatureTenthsC / 10.0

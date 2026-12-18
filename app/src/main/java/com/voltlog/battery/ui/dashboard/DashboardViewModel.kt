@@ -16,10 +16,16 @@ import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryEtaEstimate
 import com.voltlog.battery.domain.BatteryHealthEstimator
+import com.voltlog.battery.domain.BypassChargingDetector
+import com.voltlog.battery.domain.BypassPowerStatus
+import com.voltlog.battery.domain.CRateAndPlatingAnalyzer
+import com.voltlog.battery.domain.CRatePlatingStatus
 import com.voltlog.battery.domain.ChargingClassification
 import com.voltlog.battery.domain.ChargingSpeedClassifier
+import com.voltlog.battery.domain.LiveThermalAndSpikeStatus
 import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
+import com.voltlog.battery.domain.PowerSpikeDetector
 import com.voltlog.battery.domain.ReviewPromptPolicy
 import com.voltlog.battery.domain.SinceLastChargeCalculator
 import com.voltlog.battery.domain.SinceLastChargeStats
@@ -58,6 +64,9 @@ data class DashboardUiState(
     val estimatedCapacityMah: Double? = null,
     val eta: BatteryEtaEstimate = BatteryEtaEstimate(null, null, null),
     val chargingClassification: ChargingClassification? = null,
+    val cRateStatus: CRatePlatingStatus? = null,
+    val bypassStatus: BypassPowerStatus? = null,
+    val thermalAndSpike: LiveThermalAndSpikeStatus? = null,
     val sinceLastCharge: SinceLastChargeStats? = null,
     val savedBenchmarks: List<ChargerBenchmarkEntity> = emptyList(),
     val showReviewPrompt: Boolean = false
@@ -133,6 +142,9 @@ class DashboardViewModel(
         }
 
         val chargingClass = ChargingSpeedClassifier.classify(reading)
+        val cRateStatus = CRateAndPlatingAnalyzer.analyze(reading, settings.designCapacityMah)
+        val bypassStatus = BypassChargingDetector.detectLive(reading)
+        val thermalAndSpike = PowerSpikeDetector.analyze(buffer)
 
         DashboardUiState(
             reading = reading,
@@ -143,7 +155,10 @@ class DashboardViewModel(
             liveRatePercentPerHour = liveRate,
             estimatedCapacityMah = estimatedCap,
             eta = eta,
-            chargingClassification = chargingClass
+            chargingClassification = chargingClass,
+            cRateStatus = cRateStatus,
+            bypassStatus = bypassStatus,
+            thermalAndSpike = thermalAndSpike
         )
     }
 

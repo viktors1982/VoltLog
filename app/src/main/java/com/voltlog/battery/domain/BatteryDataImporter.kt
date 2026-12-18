@@ -199,10 +199,13 @@ object BatteryDataImporter {
                 chargeStatus = chargeStatus,
                 health = BatteryHealthState.GOOD,
                 isScreenOn = screenOn,
-                isPowerSaveMode = false,
+                isPowerSaveMode = obj.boolVal("powerSave") ?: false,
                 cycleCount = null,
                 rawCurrentNow = obj.intVal("rawCurrent"),
-                networkType = net
+                networkType = net,
+                brightnessPercent = obj.intVal("brightnessPct")?.coerceIn(0, 100),
+                refreshRateHz = obj.intVal("refreshHz")?.takeIf { it in 1..480 },
+                energyCounterNwh = obj.longVal("energyCounterNwh")?.takeIf { it > 0L }
             )
         )
     }

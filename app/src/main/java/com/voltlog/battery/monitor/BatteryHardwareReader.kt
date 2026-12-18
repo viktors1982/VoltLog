@@ -10,10 +10,13 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.voltlog.battery.data.model.BatteryChargeStatus
+import com.voltlog.battery.data.model.BatteryChargingPolicy
 import com.voltlog.battery.data.model.BatteryHealthState
+import com.voltlog.battery.data.model.BatteryPartStatus
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
+import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.domain.BatterySignNormalizer
@@ -23,22 +26,26 @@ import kotlin.math.roundToInt
 /**
  * Optional hardware diagnostics unlocked only when the user grants BATTERY_STATS via ADB
  * (`adb shell pm grant <package> android.permission.BATTERY_STATS`) on Android 14+.
+ * On Android 16+ with public SoH enabled, SoH may be visible without ADB.
  */
 data class PrivilegedBatteryInfo(
     val hasBatteryStatsPermission: Boolean,
     val stateOfHealthPercent: Int? = null,
     val manufacturingDateMs: Long? = null,
-    val firstUsageDateMs: Long? = null
+    val firstUsageDateMs: Long? = null,
+    val chargingPolicy: BatteryChargingPolicy = BatteryChargingPolicy.UNKNOWN,
+    val partStatus: BatteryPartStatus = BatteryPartStatus.UNKNOWN
 )
 
 /**
  * Reads instantaneous battery hardware telemetry from Android's BatteryManager, sticky
- * ACTION_BATTERY_CHANGED intent, PowerManager (including thermal status & headroom),
- * and monotonic system clocks.
+ * ACTION_BATTERY_CHANGED intent, PowerManager (including thermal status, headroom, and Doze),
+ * Display telemetry (zero-permission brightness & refresh rate), and monotonic system clocks.
  */
 class BatteryHardwareReader(
     private val context: Context,
-    private val networkTypeMonitor: NetworkTypeMonitor? = null
+    private val networkTypeMonitor: NetworkTypeMonitor? = null,
+    private val displayTelemetryReader: DisplayTelemetryReader? = null
 ) {
 
     private val batteryManager: BatteryManager =
@@ -113,10 +120,38 @@ class BatteryHardwareReader(
 
         val isScreenOn = screenOnOverride ?: powerManager.isInteractive
         val isPowerSaveMode = powerManager.isPowerSaveMode
+        val isDeviceIdleMode = runCatching { powerManager.isDeviceIdleMode }.getOrDefault(false)
+        val isDeviceLightIdleMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { powerManager.isDeviceLightIdleMode }.getOrDefault(false)
+        } else {
+            false
+        }
 
         val thermalState = readThermalState()
         val thermalHeadroom = readThermalHeadroomCached(elapsedRealtimeMs)
         val networkType = networkTypeMonitor?.currentNetworkType() ?: NetworkTransportType.UNKNOWN
+
+        val brightnessPercent = if (isScreenOn) {
+            displayTelemetryReader?.readBrightnessPercent()
+        } else {
+            null
+        }
+        val refreshRateHz = if (isScreenOn) {
+            displayTelemetryReader?.readRefreshRateHz()
+        } else {
+            null
+        }
+
+        val rawEnergyCounter = runCatching {
+            batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER)
+        }.getOrNull()
+        val energyCounterNwh = rawEnergyCounter
+            ?.takeIf { it > 0L && it != Long.MIN_VALUE && it < 500_000_000_000L }
+
+        val maxChargingCurrentUa = batteryIntent?.getIntExtra(EXTRA_MAX_CHARGING_CURRENT, -1)
+            ?.takeIf { it in 10_000..50_000_000 }
+        val maxChargingVoltageUv = batteryIntent?.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, -1)
+            ?.takeIf { it in 1_000_000..60_000_000 }
 
         val normalized = BatterySignNormalizer.normalize(
             rawCurrentNow = rawCurrentNow,
@@ -135,6 +170,14 @@ class BatteryHardwareReader(
             plugType = plugType,
             isScreenOn = isScreenOn
         )
+
+        val osChargeTimeRemainingMs = if (mode == SessionMode.CHARGING && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { batteryManager.computeChargeTimeRemaining() }
+                .getOrNull()
+                ?.takeIf { it > 0L && it <= MAX_OS_CHARGE_ETA_MS }
+        } else {
+            null
+        }
 
         return LiveBatteryReading(
             timestampMs = nowWallMs,
@@ -161,7 +204,15 @@ class BatteryHardwareReader(
             thermalState = thermalState,
             thermalHeadroom = thermalHeadroom,
             networkType = networkType,
-            rawChargeCounterUah = rawChargeCounterUah
+            rawChargeCounterUah = rawChargeCounterUah,
+            brightnessPercent = brightnessPercent,
+            refreshRateHz = refreshRateHz,
+            energyCounterNwh = energyCounterNwh,
+            maxChargingCurrentUa = maxChargingCurrentUa,
+            maxChargingVoltageUv = maxChargingVoltageUv,
+            osChargeTimeRemainingMs = osChargeTimeRemainingMs,
+            isDeviceIdleMode = isDeviceIdleMode,
+            isDeviceLightIdleMode = isDeviceLightIdleMode
         )
     }
 
@@ -169,8 +220,8 @@ class BatteryHardwareReader(
      * Reads Android 14+ HAL battery health properties.
      * - On Android 16+ where `state_of_health_public` is enabled, `BATTERY_PROPERTY_STATE_OF_HEALTH`
      *   may be readable without extra permissions.
-     * - Manufacturing date & first usage date (and SoH on Android 14–15) require the user to
-     *   explicitly grant `android.permission.BATTERY_STATS` via ADB. Safe no-op without permission.
+     * - Manufacturing date, first usage date, charging policy & part status (and SoH on Android 14–15)
+     *   require the user to explicitly grant `android.permission.BATTERY_STATS` via ADB. Safe no-op without permission.
      */
     fun readPrivilegedBatteryInfo(): PrivilegedBatteryInfo {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -186,10 +237,24 @@ class BatteryHardwareReader(
             batteryManager.getIntProperty(sohPropertyId).takeIf { it in 1..100 }
         }.getOrNull()
 
+        val policyPropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_CHARGING_POLICY", PROP_ID_CHARGING_POLICY)
+        val rawPolicy = runCatching {
+            batteryManager.getIntProperty(policyPropertyId)
+        }.getOrNull()
+        val chargingPolicy = mapChargingPolicy(rawPolicy)
+
+        val partStatusPropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_PART_STATUS", PROP_ID_PART_STATUS)
+        val rawPartStatus = runCatching {
+            batteryManager.getIntProperty(partStatusPropertyId)
+        }.getOrNull()
+        val partStatus = mapPartStatus(rawPartStatus)
+
         if (!granted) {
             return PrivilegedBatteryInfo(
                 hasBatteryStatsPermission = false,
-                stateOfHealthPercent = soh
+                stateOfHealthPercent = soh,
+                chargingPolicy = chargingPolicy,
+                partStatus = partStatus
             )
         }
 
@@ -210,7 +275,9 @@ class BatteryHardwareReader(
             hasBatteryStatsPermission = true,
             stateOfHealthPercent = soh,
             manufacturingDateMs = mfgMs,
-            firstUsageDateMs = firstUseMs
+            firstUsageDateMs = firstUseMs,
+            chargingPolicy = chargingPolicy,
+            partStatus = partStatus
         )
     }
 
@@ -253,13 +320,34 @@ class BatteryHardwareReader(
 
     companion object {
         private const val PERMISSION_BATTERY_STATS = "android.permission.BATTERY_STATS"
+        private const val EXTRA_MAX_CHARGING_CURRENT = "max_charging_current"
+        private const val EXTRA_MAX_CHARGING_VOLTAGE = "max_charging_voltage"
+        private const val MAX_OS_CHARGE_ETA_MS = 24L * 3_600_000L
         private const val PROP_ID_MANUFACTURING_DATE = 7
         private const val PROP_ID_FIRST_USAGE_DATE = 8
+        private const val PROP_ID_CHARGING_POLICY = 9
         private const val PROP_ID_STATE_OF_HEALTH = 10
+        private const val PROP_ID_PART_STATUS = 12
         private const val MIN_VALID_EPOCH_SEC = 1_262_304_000L // 2010-01-01 UTC
         private const val MAX_VALID_EPOCH_SEC = 4_102_444_800L // 2100-01-01 UTC
         private const val THERMAL_HEADROOM_FORECAST_SEC = 10
         private const val THERMAL_HEADROOM_MIN_INTERVAL_MS = 12_000L
+
+        internal fun mapChargingPolicy(raw: Int?): BatteryChargingPolicy = when (raw) {
+            1 -> BatteryChargingPolicy.DEFAULT
+            2 -> BatteryChargingPolicy.ADAPTIVE_AON
+            3 -> BatteryChargingPolicy.ADAPTIVE_AC
+            4 -> BatteryChargingPolicy.ADAPTIVE_LONGLIFE
+            5 -> BatteryChargingPolicy.STATIC_CAP
+            else -> BatteryChargingPolicy.UNKNOWN
+        }
+
+        internal fun mapPartStatus(raw: Int?): BatteryPartStatus = when (raw) {
+            0 -> BatteryPartStatus.UNSUPPORTED
+            1 -> BatteryPartStatus.ORIGINAL
+            2 -> BatteryPartStatus.REPLACED
+            else -> BatteryPartStatus.UNKNOWN
+        }
 
         internal fun normalizeEpochSecondsToMs(epochSeconds: Long): Long? {
             if (epochSeconds in MIN_VALID_EPOCH_SEC..MAX_VALID_EPOCH_SEC) {

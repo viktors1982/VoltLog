@@ -264,7 +264,7 @@ jobs:
           **Tiešā lejupielāde telefonā:** uzspied uz \`.apk\` faila apakšā pie **Assets** un instalē tieši uz sava Android telefona (nav jāatpako ZIP).
 
           - Commit: \`${GITHUB_SHA:0:7}\`
-          - Verified automatically by GitHub Actions (137 JVM unit tests, 0 Android Lint errors, Debug + Release APK/AAB).
+          - Verified automatically by GitHub Actions (all JVM unit tests + Room v1→v5 migrations, 0 Android Lint errors, Debug + Release APK/AAB).
           EOF
           )
 

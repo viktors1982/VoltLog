@@ -626,4 +626,236 @@
     <string name="shortcut_analytics_long">Battery Analytics</string>
     <string name="shortcut_sessions_short">Sessions</string>
     <string name="shortcut_sessions_long">Logged Sessions</string>
+
+    <!-- v3.0: Analytics Categories -->
+    <string name="analytics_cat_overview">Overview</string>
+    <string name="analytics_cat_health_lab">Health Lab</string>
+    <string name="analytics_cat_drain_sleep">Drain &amp; Sleep</string>
+    <string name="analytics_cat_charging_heat">Charging &amp; Heat</string>
+
+    <!-- v3.0: Live Dashboard Telemetry (C-Rate, Bypass, Thermal Velocity, Negotiated Spec, Display, Wh) -->
+    <string name="live_bypass_80_badge">Bypass Power (80% Limit)</string>
+    <string name="live_bypass_thermal_badge">Thermal Pause Hold</string>
+    <string name="live_bypass_full_badge">100% Float Hold</string>
+    <string name="live_crate_badge">C-Rate %1$.2fC</string>
+    <string name="live_plating_risk_badge">Li-Plating Risk</string>
+    <string name="live_thermal_heating_fast">Heating +%1$.1f°/m</string>
+    <string name="live_thermal_warming">Warming +%1$.1f°/m</string>
+    <string name="live_thermal_cooling">Cooling %1$.1f°/m</string>
+    <string name="live_power_spike_badge">Power Spike %1$.1f×</string>
+    <string name="live_negotiated_max">USB-PD Max: %1$.0fW</string>
+    <string name="live_os_eta">OS ETA: %1$s</string>
+    <string name="metric_energy_wh">Energy Remaining</string>
+    <string name="metric_display_live">Display Telemetry</string>
+    <string name="metric_display_subtitle">Brightness • Refresh</string>
+    <string name="live_doze_deep">Deep Doze</string>
+    <string name="live_doze_light">Light Doze</string>
+
+    <!-- v3.0: New Smart Alerts -->
+    <string name="setting_lithium_plating_alert">Lithium-Plating Guard</string>
+    <string name="setting_lithium_plating_desc">Warn when fast charging in cool temperatures (&lt; 12 °C) that risk anode plating</string>
+    <string name="setting_trickle_soak_alert">100% Trickle Soak Warning</string>
+    <string name="setting_trickle_soak_desc" formatted="false">Warn if left plugged in at 98–100% for over 45 minutes</string>
+    <string name="setting_rapid_heating_alert">Rapid Heating Alert</string>
+    <string name="setting_rapid_heating_desc">Warn when battery heats up by ≥ 3 °C within 3 minutes</string>
+    <string name="alert_lithium_plating_title">Lithium-Plating Risk (%1$s)</string>
+    <string name="alert_lithium_plating_body">Charging at %1$.2fC in cool temperature stresses the graphite anode. Use a slower charger or warm the phone first.</string>
+    <string name="alert_trickle_soak_title">100%% Trickle Soak (%1$d%%)</string>
+    <string name="alert_trickle_soak_body">Phone has sat plugged in at peak voltage for %1$d min. Unplug or enable an 80%% charge limit to slow SEI aging.</string>
+    <string name="alert_rapid_heating_title">Rapid Heating Detected (%1$s)</string>
+    <string name="alert_rapid_heating_body">Battery temperature jumped +%1$.1f °C in under 3 minutes. Pause heavy tasks or check your charger/cable.</string>
+
+    <!-- v3.0: Feature #1 Calendar Aging & SEI Growth -->
+    <string name="section_calendar_aging">Calendar Aging &amp; SEI Growth</string>
+    <string name="calendar_aging_subtitle">Arrhenius heat × high-SoC chemical stress</string>
+    <string name="calendar_sei_multiplier">SEI Stress Index</string>
+    <string name="calendar_annual_fade">Est. Calendar Fade</string>
+    <string name="calendar_high_soc_dwell">High-SoC Dwell (≥85%)</string>
+    <string name="calendar_hot_high_soc">Hot + High-SoC Synergy</string>
+    <string name="calendar_risk_optimal">Optimal</string>
+    <string name="calendar_risk_moderate">Moderate</string>
+    <string name="calendar_risk_elevated">Elevated</string>
+    <string name="calendar_risk_high">High Stress</string>
+
+    <!-- v3.0: Feature #3 RUL & Knee Point -->
+    <string name="section_rul_forecast">Remaining Useful Life &amp; Knee Point</string>
+    <string name="rul_stage_fresh">Fresh Linear Plateau</string>
+    <string name="rul_stage_steady">Steady Linear Decline</string>
+    <string name="rul_stage_approaching_knee">Approaching Knee Point</string>
+    <string name="rul_stage_past_knee">Past Knee Point (&lt;80%)</string>
+    <string name="rul_fade_velocity">Degradation Rate</string>
+    <string name="rul_fade_velocity_val">%1$.2f%% / 100 cycles</string>
+    <string name="rul_remaining_cycles" formatted="false">Est. Cycles to 80% SoH</string>
+    <string name="rul_months_to_80" formatted="false">Est. Time to 80% SoH</string>
+    <string name="rul_months_to_70" formatted="false">Est. Time to 70% EOL</string>
+    <string name="rul_months_format">~%1$d months</string>
+    <string name="rul_resistance_note">Internal resistance aging factor applied</string>
+
+    <!-- v3.0: Feature #4 SoC Window & DoD -->
+    <string name="section_soc_window">SoC Window &amp; Depth of Discharge</string>
+    <string name="soc_window_subtitle">BU-808 20–80% longevity sweet spot</string>
+    <string name="soc_zone_sweet_spot" formatted="false">20–80% Sweet Spot</string>
+    <string name="soc_zone_peak" formatted="false">90–100% Peak Voltage</string>
+    <string name="soc_zone_deep_low" formatted="false">&lt;15% Deep Low</string>
+    <string name="soc_avg_dod">Avg Depth of Discharge</string>
+    <string name="soc_deep_discharges">Deep Discharges (≤15%)</string>
+    <string name="soc_life_multiplier">Cycle Life Multiplier</string>
+    <string name="soc_life_multiplier_val">%1$.2f× vs 0–100%</string>
+
+    <!-- v3.0: Feature #5 Voltage Profile & Fuel Gauge -->
+    <string name="section_voltage_profile">Voltage-vs-SoC &amp; Fuel Gauge</string>
+    <string name="voltage_profile_subtitle">IR-compensated OCV &amp; calibration sanity</string>
+    <string name="fuel_gauge_calibrated">Calibrated</string>
+    <string name="fuel_gauge_minor_drift">Minor Drift</string>
+    <string name="fuel_gauge_recal">Recalibration Advised</string>
+    <string name="voltage_observed_range">Observed Voltage Range</string>
+    <string name="voltage_sudden_jumps" formatted="false">Sudden % Step Jumps</string>
+    <string name="voltage_ceiling_warn">High upper voltage ceiling (≥4.38V) increases cathode wear</string>
+    <string name="voltage_sag_warn">Low-voltage knee sag (&lt;3.55V at ≥15%) detected</string>
+    <string name="voltage_recal_tip" formatted="false">Tip: One full 15%→100% charge + 30m rest recalibrates the hardware fuel gauge (no third-party app needed).</string>
+
+    <!-- v3.0: Feature #6 Incremental Capacity dQ/dV & Coulombic Balance -->
+    <string name="section_ica_coulombic">dQ/dV Staging &amp; Coulombic Balance</string>
+    <string name="ica_peak_voltage">Primary dQ/dV Peak Voltage</string>
+    <string name="ica_peak_magnitude">Peak Incremental Capacity</string>
+    <string name="ica_coulombic_balance">Discharge / Charge Balance</string>
+    <string name="ica_total_throughput">Measured Throughput</string>
+    <string name="ica_empty_hint">Log a full charging session with Coulomb counter data to extract the dQ/dV peak.</string>
+
+    <!-- v3.0: Feature #7 Wired vs Wireless Charging Efficiency -->
+    <string name="section_charging_sources">Wired vs Wireless Charging Efficiency</string>
+    <string name="charging_sources_subtitle">Power delivery &amp; thermal cost per source</string>
+    <string name="charging_wireless_hotter">Wireless runs +%1$.1f °C hotter than Wired</string>
+    <string name="charging_wired_faster">Wired is %1$.1f× faster than Wireless</string>
+    <string name="charging_sources_empty">Record sessions on AC, Wireless, or USB to compare charging efficiency.</string>
+
+    <!-- v3.0: Feature #8 & #9 Trickle Soak & Bypass Hold -->
+    <string name="section_trickle_soak">100% Trickle Soak &amp; Bypass Audit</string>
+    <string name="soak_total_time" formatted="false">100% Plugged Soak Time</string>
+    <string name="soak_longest_event" formatted="false">Longest Single Soak</string>
+    <string name="soak_hot_time" formatted="false">Hot Soak (≥35 °C at 100%)</string>
+    <string name="soak_overnight_nights" formatted="false">Overnight 100% Soaks</string>
+    <string name="soak_bypass_hold_time" formatted="false">80% Bypass Hold Saved</string>
+    <string name="soak_tip_adaptive" formatted="false">Enable Adaptive Charging or an 80% Charge Limit to avoid sitting at 100% overnight.</string>
+
+    <!-- v3.0: Feature #10 Per-Session Charge Quality Score -->
+    <string name="section_charge_quality">Charging Quality Score</string>
+    <string name="charge_score_pillars">Thermal %1$d/40 • SoC %2$d/30 • C-Rate %3$d/20 • Stability %4$d/10</string>
+    <string name="charge_cc_cv_split">CC Fast (&lt;80%%): %1$s • CV Taper (≥80%%): %2$s</string>
+    <string name="charge_energy_added">Energy Added</string>
+    <string name="charge_peak_crate">Peak C-Rate</string>
+
+    <!-- v3.0: Feature #12 Extended Android 14-17 HAL Diagnostics -->
+    <string name="diag_charging_policy">HAL Charging Policy</string>
+    <string name="diag_part_status">Battery Part Status</string>
+    <string name="policy_default">Default (Unthrottled)</string>
+    <string name="policy_adaptive_ac">Adaptive Charging</string>
+    <string name="policy_adaptive_aon">Adaptive Always-On</string>
+    <string name="policy_adaptive_longlife">Adaptive Long-Life</string>
+    <string name="policy_static_cap">Static Charge Limit (80%)</string>
+    <string name="part_original">Original Factory Cell</string>
+    <string name="part_replaced">Replaced Battery</string>
+    <string name="part_unsupported">Not Reported by HAL</string>
+
+    <!-- v3.0: Feature #13 24-Hour Circadian Heatmap -->
+    <string name="section_hourly_heatmap">24-Hour Drain &amp; Heat Profile</string>
+    <string name="heatmap_mode_drain">Drain (mA)</string>
+    <string name="heatmap_mode_temp">Temp</string>
+    <string name="heatmap_peak_drain">Peak Drain Hour</string>
+    <string name="heatmap_peak_heat">Warmest Hour</string>
+    <string name="heatmap_coolest_hour">Coolest Charge Window</string>
+
+    <!-- v3.0: Feature #14 Display Brightness & 120Hz Profiler -->
+    <string name="section_display_power">Display Brightness &amp; Refresh Impact</string>
+    <string name="display_power_subtitle">Real-world mA cost of brightness &amp; 120Hz</string>
+    <string name="display_brightness_low">Low Brightness (0–35%)</string>
+    <string name="display_brightness_med">Medium (36–70%)</string>
+    <string name="display_brightness_high">High Brightness (71–100%)</string>
+    <string name="display_refresh_std">Standard (≤60 Hz)</string>
+    <string name="display_refresh_high">High Refresh (90–120 Hz)</string>
+    <string name="display_brightness_penalty">High brightness draws +%1$.0f%% more power</string>
+    <string name="display_refresh_penalty">90–120 Hz draws +%1$.0f%% vs 60 Hz</string>
+    <string name="display_extra_sot_gain">Potential gain: +%1$d min SoT / charge</string>
+    <string name="display_power_empty">Use your phone across varying brightness and refresh rates to profile display draw.</string>
+
+    <!-- v3.0: Feature #15 Doze & 7-Night Overnight Trend -->
+    <string name="section_doze_trend">Doze &amp; 7-Night Standby Trend</string>
+    <string name="doze_score_label">Doze Efficiency</string>
+    <string name="doze_avg_drain">Avg Overnight Drain</string>
+    <string name="doze_awake_mins">Awake While Screen-Off</string>
+    <string name="doze_trend_improving">Improving</string>
+    <string name="doze_trend_stable">Stable</string>
+    <string name="doze_trend_worsening">Worsening</string>
+
+    <!-- v3.0: Feature #16 Battery Saver ROI -->
+    <string name="section_power_save_roi">Battery Saver Real-World ROI</string>
+    <string name="power_save_normal_draw">Normal Mode Draw</string>
+    <string name="power_save_active_draw">Battery Saver Draw</string>
+    <string name="power_save_saved_badge">Saves %1$.1f%% (+%2$d min SoT)</string>
+    <string name="power_save_empty">Use Battery Saver briefly during active use to measure exact power savings on your device.</string>
+
+    <!-- v3.0: Feature #18 Battery Care Score & Optimization Action Plan -->
+    <string name="section_optimization_plan">Battery Optimization Advisor</string>
+    <string name="care_score_label">Care Score</string>
+    <string name="opt_potential_gains">Potential: +%1$d min SoT • +%2$d%% lifespan</string>
+    <string name="opt_impact_high">High Impact</string>
+    <string name="opt_impact_medium">Medium</string>
+    <string name="opt_impact_low">Tip</string>
+    <string name="opt_action_open_display">Display Settings</string>
+    <string name="opt_action_open_battery">Battery Settings</string>
+    <string name="opt_action_open_network">Network Settings</string>
+    <string name="opt_rec_80_limit_title">Stop charging near %1$d%% more often</string>
+    <string name="opt_rec_80_limit_desc">Only %1$d%% of recent charges stayed within your goal. Capping at 80%% cuts cathode wear sharply.</string>
+    <string name="opt_rec_soak_title">Avoid overnight 100% trickle soak</string>
+    <string name="opt_rec_soak_desc">Logged %1$.1f h sitting plugged at 98–100%%. Use Adaptive Charging or Smart Charge Plan.</string>
+    <string name="opt_rec_heat_title">Reduce high-temperature stress</string>
+    <string name="opt_rec_heat_desc">Thermal score %1$d/100 (peak %2$s). Remove thick cases when fast-charging and avoid sun/gaming while plugged in.</string>
+    <string name="opt_rec_wireless_title">Switch to wired charging when warm</string>
+    <string name="opt_rec_wireless_desc">Wireless charging averaged +%1$.1f °C hotter than wired USB-PD on your device.</string>
+    <string name="opt_rec_display_title">Optimize screen brightness &amp; 120 Hz</string>
+    <string name="opt_rec_display_desc">High brightness/refresh increases active drain by +%1$.0f%% (~+%2$d min SoT available).</string>
+    <string name="opt_rec_5g_title">Prefer 4G/LTE or Wi-Fi in weak signal</string>
+    <string name="opt_rec_5g_desc">5G radio drew +%1$.0f%% more active power than 4G/Wi-Fi in your telemetry.</string>
+    <string name="opt_rec_wakelocks_title">Tame overnight standby wakeups</string>
+    <string name="opt_rec_wakelocks_desc">Overnight idle averaged -%1$.2f %%/h. Restrict noisy background apps in Battery Settings.</string>
+    <string name="opt_rec_deep_discharge_title">Avoid deep discharges below 15%</string>
+    <string name="opt_rec_deep_discharge_desc">%1$d deep drain cycles detected. Plugging in around 20–25%% lowers cyclic electrode fatigue.</string>
+    <string name="opt_rec_power_save_title">Battery Saver saves %1$.0f%% on your phone</string>
+    <string name="opt_rec_power_save_desc">Measured real savings of ~+%1$d min extra Screen-On Time per full charge.</string>
+    <string name="opt_rec_fuel_gauge_title">Recalibrate battery fuel gauge</string>
+    <string name="opt_rec_fuel_gauge_desc">Detected %1$d sudden percentage step jumps. Do one calm 15%%→100%% charge cycle to realign the gauge.</string>
+    <string name="opt_rec_excellent_title">Top-tier battery care habits</string>
+    <string name="opt_rec_excellent_desc">Your thermal, charging, and standby telemetry are all in the healthy zone. Keep it up!</string>
+
+    <!-- v3.0: Feature #19 & #20 Lifespan Lab & Smart Overnight Charge Planner -->
+    <string name="calc_tab_lifespan">Lifespan Lab</string>
+    <string name="calc_tab_smart_plan">Smart Plan</string>
+    <string name="lifespan_window_label">Charge Window: %1$d%% – %2$d%%</string>
+    <string name="lifespan_avg_temp_label">Avg Battery Temp: %1$s</string>
+    <string name="lifespan_daily_cycles_label">Daily Usage: %1$.1f cycles/day</string>
+    <string name="lifespan_years_to_80" formatted="false">Projected Years to 80% SoH</string>
+    <string name="lifespan_vs_full" formatted="false">vs 0–100% Baseline</string>
+    <string name="lifespan_total_cycles">Total Equivalent Cycles</string>
+    <string name="lifespan_lifetime_kwh">Lifetime Energy Delivered</string>
+    <string name="lifespan_storage_title">Long-Term Storage Advisor</string>
+    <string name="lifespan_storage_body">Store unused devices at %1$d–%2$d%% SoC below %3$s. Est. self-discharge ~%4$.1f%%/mo (top up every ~%5$d mo).</string>
+    <string name="smart_plan_wake_label">Wake-Up Time: %1$s</string>
+    <string name="smart_plan_ideal_plugin">Ideal Plug-In Time</string>
+    <string name="smart_plan_plug_now">Plug In Now</string>
+    <string name="smart_plan_soak_saved" formatted="false">100% Soak Avoided</string>
+    <string name="smart_plan_cool_charger">Coolest Charger Recommendation</string>
+    <string name="smart_plan_cool_charger_val">≤ %1$d W (keeps cell &lt; 32 °C)</string>
+
+    <!-- v3.0: Feature #21 Offline Tasker / MacroDroid Automation Broadcasts -->
+    <string name="section_automation">Offline Automation (Tasker / Smart Plug)</string>
+    <string name="setting_automation_broadcasts">Emit Local Automation Broadcasts</string>
+    <string name="setting_automation_broadcasts_desc" formatted="false">Send local Android intents on alerts (e.g. 80% target) so Tasker or MacroDroid can switch off a smart plug — 100% offline</string>
+    <string name="automation_copy_spec">Copy Intent Spec</string>
+    <string name="automation_test_button">Send Test Broadcast</string>
+    <string name="automation_test_sent">Test automation broadcast sent</string>
+
+    <!-- v3.0: Feature #22 Full Diagnostic Markdown Report -->
+    <string name="action_share_diagnostic_report">Share Full Report</string>
+    <string name="export_diagnostic_report">Share Full Battery Diagnostic Report (.md)</string>
+    <string name="diagnostic_report_subject">VoltLog Battery Diagnostic Report</string>
 </resources>

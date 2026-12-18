@@ -140,3 +140,36 @@ enum class SessionPresetTag(val storageKey: String) {
         }
     }
 }
+
+enum class BatteryChargingPolicy {
+    DEFAULT,
+    ADAPTIVE_AC,
+    ADAPTIVE_AON,
+    ADAPTIVE_LONGLIFE,
+    STATIC_CAP,
+    UNKNOWN
+}
+
+enum class BatteryPartStatus {
+    UNSUPPORTED,
+    ORIGINAL,
+    REPLACED,
+    UNKNOWN
+}
+
+enum class AnalyticsCategory {
+    OVERVIEW,
+    HEALTH_LAB,
+    DRAIN_SLEEP,
+    CHARGING_HEAT
+}
+
+enum class OptimizationActionTarget {
+    DISPLAY_SETTINGS,
+    BATTERY_SETTINGS,
+    NETWORK_SETTINGS,
+    CHARGING_LIMIT,
+    APP_STANDBY,
+    CALCULATOR_LAB,
+    NONE
+}

@@ -7,6 +7,7 @@ import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.monitor.AppUsageReader
 import com.voltlog.battery.monitor.BatteryHardwareReader
 import com.voltlog.battery.monitor.BatteryMaintenanceWorker
+import com.voltlog.battery.monitor.DisplayTelemetryReader
 import com.voltlog.battery.monitor.NetworkTypeMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,12 @@ class VoltLogContainer(app: Application) {
     val database: VoltLogDatabase = VoltLogDatabase.getInstance(app)
     val settingsRepository: SettingsRepository = SettingsRepository(app)
     val networkTypeMonitor: NetworkTypeMonitor = NetworkTypeMonitor(app)
-    val hardwareReader: BatteryHardwareReader = BatteryHardwareReader(app, networkTypeMonitor)
+    val displayTelemetryReader: DisplayTelemetryReader = DisplayTelemetryReader(app)
+    val hardwareReader: BatteryHardwareReader = BatteryHardwareReader(
+        context = app,
+        networkTypeMonitor = networkTypeMonitor,
+        displayTelemetryReader = displayTelemetryReader
+    )
     val appUsageReader: AppUsageReader = AppUsageReader(app)
     val batteryRepository: BatteryRepository = BatteryRepository(
         context = app,

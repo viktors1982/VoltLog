@@ -14,7 +14,10 @@ enum class BatteryAlertType {
     COLD_CHARGING,          // e.g. <= 5.0 °C while charging (lithium plating risk)
     THERMAL_THROTTLING,     // PowerManager.THERMAL_STATUS_SEVERE+
     FULL_CHARGE_COMPLETE,   // Reached 100% / FULL_PLUGGED maintenance trickle
-    SLOW_CHARGER_DETECTED   // AC plugged < 75% SoC, sustained < 5W (faulty cable / weak brick)
+    SLOW_CHARGER_DETECTED,  // AC plugged < 75% SoC, sustained < 5W (faulty cable / weak brick)
+    LITHIUM_PLATING_RISK,   // High charging C-rate in cool temperature (< 12 °C)
+    TRICKLE_SOAK_WARNING,   // Plugged at >= 98% / FULL_PLUGGED for >= 45 minutes
+    RAPID_HEATING           // Temperature rose >= 3.0 °C within 3 minutes while >= 37 °C
 }
 
 data class AlertThresholds(
@@ -31,7 +34,11 @@ data class AlertThresholds(
     val quietHoursEnabled: Boolean = false,
     val quietHoursStartHour: Int = 23,
     val quietHoursEndHour: Int = 7,
-    val quietHoursBypassCriticalTemp: Boolean = true
+    val quietHoursBypassCriticalTemp: Boolean = true,
+    val lithiumPlatingAlertEnabled: Boolean = false,
+    val trickleSoakAlertEnabled: Boolean = false,
+    val rapidHeatingAlertEnabled: Boolean = false,
+    val designCapacityMah: Int = 5000
 )
 
 data class BatteryAlertEvent(
@@ -65,6 +72,12 @@ class BatteryAlertEngine(
     private var slowChargerTriggered = false
     private var consecutiveSlowChargerReadings = 0
 
+    private var lithiumPlatingTriggered = false
+    private var trickleSoakStartElapsedMs: Long? = null
+    private var trickleSoakTriggered = false
+    private var rapidHeatingTriggered = false
+    private val recentTempWindow = ArrayDeque<Pair<Long, Double>>()
+
     private val lastFiredElapsedMs = mutableMapOf<BatteryAlertType, Long>()
 
     fun evaluate(
@@ -84,6 +97,9 @@ class BatteryAlertEngine(
         evaluateThermalThrottling(reading, thresholds, clockMs, alerts)
         evaluateFullChargeComplete(reading, thresholds, alerts)
         evaluateSlowCharger(reading, thresholds, clockMs, alerts)
+        evaluateLithiumPlating(reading, thresholds, clockMs, alerts)
+        evaluateTrickleSoak(reading, thresholds, clockMs, alerts)
+        evaluateRapidHeating(reading, thresholds, clockMs, alerts)
 
         if (!thresholds.quietHoursEnabled) {
             alerts
@@ -99,7 +115,9 @@ class BatteryAlertEngine(
                 alerts.filter { event ->
                     thresholds.quietHoursBypassCriticalTemp &&
                         (event.type == BatteryAlertType.HIGH_TEMPERATURE ||
-                            event.type == BatteryAlertType.COLD_CHARGING)
+                            event.type == BatteryAlertType.COLD_CHARGING ||
+                            event.type == BatteryAlertType.LITHIUM_PLATING_RISK ||
+                            event.type == BatteryAlertType.RAPID_HEATING)
                 }
             }
         }
@@ -117,6 +135,11 @@ class BatteryAlertEngine(
         fullChargeTriggered = false
         slowChargerTriggered = false
         consecutiveSlowChargerReadings = 0
+        lithiumPlatingTriggered = false
+        trickleSoakStartElapsedMs = null
+        trickleSoakTriggered = false
+        rapidHeatingTriggered = false
+        recentTempWindow.clear()
         lastFiredElapsedMs.clear()
     }
 
@@ -371,6 +394,142 @@ class BatteryAlertEngine(
         }
     }
 
+    private fun evaluateLithiumPlating(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.lithiumPlatingAlertEnabled) {
+            lithiumPlatingTriggered = false
+            return
+        }
+        val isCharging = reading.plugType != PlugType.NONE && reading.mode == SessionMode.CHARGING
+        val currentMa = reading.currentNowMa?.takeIf { it.isFinite() && it > 0.0 }
+        val designMah = thresholds.designCapacityMah.coerceAtLeast(500).toDouble()
+        val cRate = if (currentMa != null) currentMa / designMah else 0.0
+
+        // Avoid duplicating COLD_CHARGING when <= 5C (cold charge already fires there); focus on 5.1..12C + high C-rate.
+        val isPlatingRisk = isCharging &&
+            reading.temperatureC > COLD_CHARGE_TRIGGER_C &&
+            reading.temperatureC <= LITHIUM_PLATING_MAX_TEMP_C &&
+            ((reading.temperatureC <= 10.0 && cRate >= 0.35) || cRate >= 0.60)
+
+        if (!isCharging || reading.temperatureC >= LITHIUM_PLATING_RESET_TEMP_C || cRate < 0.25) {
+            lithiumPlatingTriggered = false
+        }
+
+        if (!lithiumPlatingTriggered &&
+            isPlatingRisk &&
+            isCooldownElapsed(BatteryAlertType.LITHIUM_PLATING_RISK, clockMs)
+        ) {
+            lithiumPlatingTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.LITHIUM_PLATING_RISK] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.LITHIUM_PLATING_RISK,
+                    reading = reading,
+                    thresholdValue = kotlin.math.round(cRate * 100.0).toInt()
+                )
+            )
+        }
+    }
+
+    private fun evaluateTrickleSoak(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.trickleSoakAlertEnabled) {
+            trickleSoakStartElapsedMs = null
+            trickleSoakTriggered = false
+            return
+        }
+        val isPluggedHighSoc = reading.plugType != PlugType.NONE &&
+            (reading.levelPercent >= TRICKLE_SOAK_MIN_LEVEL_PCT ||
+                (reading.mode == SessionMode.FULL_PLUGGED && reading.levelPercent >= 95))
+
+        if (!isPluggedHighSoc) {
+            trickleSoakStartElapsedMs = null
+            trickleSoakTriggered = false
+            return
+        }
+
+        val startMs = trickleSoakStartElapsedMs
+        if (startMs == null || clockMs < startMs) {
+            trickleSoakStartElapsedMs = clockMs
+            return
+        }
+
+        val soakDurationMs = clockMs - startMs
+        if (!trickleSoakTriggered &&
+            soakDurationMs >= TRICKLE_SOAK_THRESHOLD_MS &&
+            isCooldownElapsed(BatteryAlertType.TRICKLE_SOAK_WARNING, clockMs)
+        ) {
+            trickleSoakTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.TRICKLE_SOAK_WARNING] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.TRICKLE_SOAK_WARNING,
+                    reading = reading,
+                    thresholdValue = (soakDurationMs / 60_000L).toInt()
+                )
+            )
+        }
+    }
+
+    private fun evaluateRapidHeating(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.rapidHeatingAlertEnabled) {
+            rapidHeatingTriggered = false
+            recentTempWindow.clear()
+            return
+        }
+        val tempC = reading.temperatureC
+        if (!tempC.isFinite() || tempC < -30.0 || tempC > 100.0) return
+
+        // Reset window on reboot/backwards monotonic clock
+        if (recentTempWindow.isNotEmpty() && clockMs < recentTempWindow.last().first) {
+            recentTempWindow.clear()
+        }
+        recentTempWindow.addLast(clockMs to tempC)
+        while (recentTempWindow.isNotEmpty() && (clockMs - recentTempWindow.first().first) > RAPID_HEAT_WINDOW_MS) {
+            recentTempWindow.removeFirst()
+        }
+        while (recentTempWindow.size > 64) {
+            recentTempWindow.removeFirst()
+        }
+
+        if (tempC <= RAPID_HEAT_RESET_TEMP_C) {
+            rapidHeatingTriggered = false
+        }
+
+        if (recentTempWindow.size >= 2) {
+            val minTempInWindow = recentTempWindow.minOf { it.second }
+            val riseC = tempC - minTempInWindow
+            if (!rapidHeatingTriggered &&
+                tempC >= RAPID_HEAT_MIN_TEMP_C &&
+                riseC >= RAPID_HEAT_DELTA_C &&
+                isCooldownElapsed(BatteryAlertType.RAPID_HEATING, clockMs)
+            ) {
+                rapidHeatingTriggered = true
+                lastFiredElapsedMs[BatteryAlertType.RAPID_HEATING] = clockMs
+                out.add(
+                    BatteryAlertEvent(
+                        type = BatteryAlertType.RAPID_HEATING,
+                        reading = reading,
+                        thresholdValue = kotlin.math.round(riseC * 10.0).toInt()
+                    )
+                )
+            }
+        }
+    }
+
     private fun isCooldownElapsed(type: BatteryAlertType, nowElapsedMs: Long): Boolean {
         val lastMs = lastFiredElapsedMs[type] ?: return true
         if (nowElapsedMs < lastMs) return true // Monotonic clock reset across reboot
@@ -391,6 +550,14 @@ class BatteryAlertEngine(
         const val SLOW_CHARGER_TRIGGER_W = 5.0
         const val SLOW_CHARGER_RESET_W = 7.0
         const val SLOW_CHARGER_MIN_CONSECUTIVE_READINGS = 3
+        const val LITHIUM_PLATING_MAX_TEMP_C = 12.0
+        const val LITHIUM_PLATING_RESET_TEMP_C = 15.0
+        const val TRICKLE_SOAK_MIN_LEVEL_PCT = 98
+        const val TRICKLE_SOAK_THRESHOLD_MS = 45L * 60_000L
+        const val RAPID_HEAT_WINDOW_MS = 3L * 60_000L
+        const val RAPID_HEAT_MIN_TEMP_C = 37.0
+        const val RAPID_HEAT_RESET_TEMP_C = 34.0
+        const val RAPID_HEAT_DELTA_C = 3.0
 
         /**
          * Returns true if [hourOfDay] (0..23) falls inside [startHour, endHour).

@@ -318,6 +318,100 @@ class VoltLogMigrationTest {
         }
     }
 
+    @Test
+    fun migration1To5_fullChainedUpgradePreservesDataAndAddsDisplayAndEnergyColumns() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_samples` (
+                        `sessionId`, `timestampMs`, `elapsedRealtimeMs`, `uptimeMs`, `mode`,
+                        `levelPercent`, `currentNowMa`, `currentAvgMa`, `powerMw`, `voltageMv`,
+                        `temperatureTenthsC`, `chargeCounterUah`, `plugType`, `chargeStatus`,
+                        `health`, `isScreenOn`, `isPowerSaveMode`, `cycleCount`, `rawCurrentNow`
+                    ) VALUES (
+                        1, 1750000005000, 6000, 6000, 'DISCHARGING_ACTIVE',
+                        75, -520.0, -500.0, -2050.0, 3950,
+                        320, 3900000, 'NONE', 'DISCHARGING',
+                        'GOOD', 1, 0, 18, 520000
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            val supportDb = createSupportDbProxy(conn)
+            VoltLogDatabase.MIGRATION_1_2.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_2_3.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_3_4.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_4_5.migrate(supportDb)
+            // Idempotent replay must not fail
+            VoltLogDatabase.MIGRATION_4_5.migrate(supportDb)
+
+            val newCols = mutableMapOf<String, Pair<String, Int>>() // name -> (type, notnull)
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info(`battery_samples`)").use { rs ->
+                    while (rs.next()) {
+                        val name = rs.getString("name")
+                        if (name in setOf("brightnessPercent", "refreshRateHz", "energyCounterNwh")) {
+                            newCols[name] = rs.getString("type") to rs.getInt("notnull")
+                        }
+                    }
+                }
+            }
+            assertEquals(
+                mapOf(
+                    "brightnessPercent" to ("INTEGER" to 0),
+                    "refreshRateHz" to ("INTEGER" to 0),
+                    "energyCounterNwh" to ("INTEGER" to 0)
+                ),
+                newCols
+            )
+
+            // Existing v1 row preserved with NULL defaults for new v5 telemetry columns
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT levelPercent, networkType, brightnessPercent, refreshRateHz, energyCounterNwh FROM `battery_samples` WHERE id = 1"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(75, rs.getInt(1))
+                    assertEquals("UNKNOWN", rs.getString(2))
+                    assertEquals(null, rs.getObject(3))
+                    assertEquals(null, rs.getObject(4))
+                    assertEquals(null, rs.getObject(5))
+                }
+
+                // Inserting a new v5 sample row with brightness, 120Hz, and energyCounter succeeds
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_samples` (
+                        `sessionId`, `timestampMs`, `elapsedRealtimeMs`, `uptimeMs`, `mode`,
+                        `levelPercent`, `currentNowMa`, `currentAvgMa`, `powerMw`, `voltageMv`,
+                        `temperatureTenthsC`, `chargeCounterUah`, `plugType`, `chargeStatus`,
+                        `health`, `isScreenOn`, `isPowerSaveMode`, `cycleCount`, `rawCurrentNow`,
+                        `networkType`, `brightnessPercent`, `refreshRateHz`, `energyCounterNwh`
+                    ) VALUES (
+                        1, 1750000010000, 11000, 11000, 'DISCHARGING_ACTIVE',
+                        75, -640.0, -610.0, -2520.0, 3940,
+                        325, 3895000, 'NONE', 'DISCHARGING',
+                        'GOOD', 1, 0, 18, 640000,
+                        'MOBILE_5G', 82, 120, 15200000000
+                    )
+                    """.trimIndent()
+                )
+                stmt.executeQuery(
+                    "SELECT brightnessPercent, refreshRateHz, energyCounterNwh FROM `battery_samples` WHERE id = 2"
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(82, rs.getInt(1))
+                    assertEquals(120, rs.getInt(2))
+                    assertEquals(15_200_000_000L, rs.getLong(3))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { stmt ->
             stmt.execute(

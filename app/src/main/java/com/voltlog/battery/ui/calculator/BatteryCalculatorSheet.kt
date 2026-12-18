@@ -1,5 +1,6 @@
 package com.voltlog.battery.ui.calculator
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -25,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,11 +36,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.voltlog.battery.R
 import com.voltlog.battery.data.local.ChargerBenchmarkEntity
+import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryRuntimeSimulator
+import com.voltlog.battery.domain.LifespanProjectionEngine
+import com.voltlog.battery.domain.SmartChargePlanner
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
+import java.time.LocalTime
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val TAB_DISCHARGE = 0
+private const val TAB_CHARGE = 1
+private const val TAB_LIFESPAN = 2
+private const val TAB_SMART_PLAN = 3
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -49,12 +60,15 @@ fun BatteryCalculatorSheet(
     liveDrawWatts: Double?,
     savedBenchmarks: List<ChargerBenchmarkEntity>,
     onDismiss: () -> Unit,
-    liveChargeWatts: Double? = null
+    liveChargeWatts: Double? = null,
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val semantic = LocalVoltLogColors.current
 
-    var isChargeTab by rememberSaveable { mutableStateOf(liveChargeWatts != null && liveDrawWatts == null) }
+    var activeTab by rememberSaveable {
+        mutableIntStateOf(if (liveChargeWatts != null && liveDrawWatts == null) TAB_CHARGE else TAB_DISCHARGE)
+    }
 
     // Discharge tab state (clamped to slider bounds 0.2..12.0 W)
     var dischargeStartPct by rememberSaveable { mutableIntStateOf(currentLevelPercent.coerceIn(5, 100)) }
@@ -71,6 +85,16 @@ fun BatteryCalculatorSheet(
             ?: savedBenchmarks.maxByOrNull { it.avgPowerW }?.avgPowerW
         mutableFloatStateOf((preferred?.coerceIn(5.0, 100.0) ?: 27.0).roundToInt().toFloat())
     }
+
+    // v3.0 Lifespan What-If Lab state
+    var lifeMinSoc by rememberSaveable { mutableIntStateOf(20) }
+    var lifeMaxSoc by rememberSaveable { mutableIntStateOf(80) }
+    var lifeAvgTempC by rememberSaveable { mutableFloatStateOf(30f) }
+    var lifeDailyCycles by rememberSaveable { mutableFloatStateOf(0.8f) }
+
+    // v3.0 Smart Overnight Plan state
+    var wakeHour by rememberSaveable { mutableIntStateOf(7) }
+    var planTargetPct by rememberSaveable { mutableIntStateOf(80) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,221 +114,455 @@ fun BatteryCalculatorSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
-                    selected = !isChargeTab,
-                    onClick = { isChargeTab = false },
+                    selected = activeTab == TAB_DISCHARGE,
+                    onClick = { activeTab = TAB_DISCHARGE },
                     label = { Text(stringResource(R.string.calc_tab_discharge)) }
                 )
                 FilterChip(
-                    selected = isChargeTab,
-                    onClick = { isChargeTab = true },
+                    selected = activeTab == TAB_CHARGE,
+                    onClick = { activeTab = TAB_CHARGE },
                     label = { Text(stringResource(R.string.calc_tab_charge)) }
+                )
+                FilterChip(
+                    selected = activeTab == TAB_LIFESPAN,
+                    onClick = { activeTab = TAB_LIFESPAN },
+                    label = { Text(stringResource(R.string.calc_tab_lifespan)) }
+                )
+                FilterChip(
+                    selected = activeTab == TAB_SMART_PLAN,
+                    onClick = { activeTab = TAB_SMART_PLAN },
+                    label = { Text(stringResource(R.string.calc_tab_smart_plan)) }
                 )
             }
 
-            if (!isChargeTab) {
-                val result = remember(dischargeStartPct, dischargeWatts, designCapacityMah) {
-                    BatteryRuntimeSimulator.simulateDischarge(
-                        startLevelPercent = dischargeStartPct,
-                        designCapacityMah = designCapacityMah,
-                        drawWatts = dischargeWatts.toDouble()
-                    )
-                }
-
-                Text(
-                    text = stringResource(R.string.calc_start_level, dischargeStartPct),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Slider(
-                    value = dischargeStartPct.toFloat(),
-                    onValueChange = { dischargeStartPct = it.roundToInt().coerceIn(5, 100) },
-                    valueRange = 5f..100f
-                )
-
-                Text(
-                    text = stringResource(
-                        R.string.calc_power_draw,
-                        dischargeWatts.toDouble(),
-                        result.drawCurrentMa.roundToInt()
-                    ),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Slider(
-                    value = dischargeWatts,
-                    onValueChange = { dischargeWatts = (it * 10f).roundToInt() / 10f },
-                    valueRange = 0.2f..12.0f
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val presets = listOf(
-                        0.4f to R.string.calc_preset_idle,
-                        2.2f to R.string.calc_preset_wifi,
-                        3.8f to R.string.calc_preset_5g,
-                        6.5f to R.string.calc_preset_gaming
-                    )
-                    presets.forEach { (watts, labelRes) ->
-                        FilterChip(
-                            selected = kotlin.math.abs(dischargeWatts - watts) < 0.15f,
-                            onClick = { dischargeWatts = watts },
-                            label = { Text(stringResource(labelRes)) }
+            when (activeTab) {
+                TAB_DISCHARGE -> {
+                    val result = remember(dischargeStartPct, dischargeWatts, designCapacityMah) {
+                        BatteryRuntimeSimulator.simulateDischarge(
+                            startLevelPercent = dischargeStartPct,
+                            designCapacityMah = designCapacityMah,
+                            drawWatts = dischargeWatts.toDouble()
                         )
                     }
-                }
 
-                val finishTime = FormatUtils.formatShortTime(
-                    System.currentTimeMillis() + result.minutesToEmpty * 60_000L
-                )
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    Text(
+                        text = stringResource(R.string.calc_start_level, dischargeStartPct),
+                        style = MaterialTheme.typography.labelLarge
                     )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Slider(
+                        value = dischargeStartPct.toFloat(),
+                        onValueChange = { dischargeStartPct = it.roundToInt().coerceIn(5, 100) },
+                        valueRange = 5f..100f
+                    )
+
+                    Text(
+                        text = stringResource(
+                            R.string.calc_power_draw,
+                            dischargeWatts.toDouble(),
+                            result.drawCurrentMa.roundToInt()
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = dischargeWatts,
+                        onValueChange = { dischargeWatts = (it * 10f).roundToInt() / 10f },
+                        valueRange = 0.2f..12.0f
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        KeyValueRow(
-                            label = stringResource(R.string.calc_result_to_empty),
-                            value = FormatUtils.formatEtaMinutes(result.minutesToEmpty),
-                            valueColor = semantic.discharging
+                        val presets = listOf(
+                            0.4f to R.string.calc_preset_idle,
+                            2.2f to R.string.calc_preset_wifi,
+                            3.8f to R.string.calc_preset_5g,
+                            6.5f to R.string.calc_preset_gaming
                         )
-                        if (result.minutesTo20Percent != null) {
-                            KeyValueRow(
-                                label = stringResource(R.string.calc_result_to_20),
-                                value = FormatUtils.formatEtaMinutes(result.minutesTo20Percent),
-                                valueColor = semantic.tempAmber
+                        presets.forEach { (watts, labelRes) ->
+                            FilterChip(
+                                selected = kotlin.math.abs(dischargeWatts - watts) < 0.15f,
+                                onClick = { dischargeWatts = watts },
+                                label = { Text(stringResource(labelRes)) }
                             )
                         }
-                        KeyValueRow(
-                            label = stringResource(R.string.calc_result_drain_rate),
-                            value = FormatUtils.formatRatePctPerHour(-result.ratePercentPerHour)
-                        )
-                        Text(
-                            text = stringResource(R.string.calc_finish_at, finishTime),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                }
-            } else {
-                val safeTarget = chargeTargetPct.coerceAtLeast((chargeStartPct + 1).coerceAtMost(100))
-                val result = remember(chargeStartPct, safeTarget, chargerWatts, designCapacityMah) {
-                    BatteryRuntimeSimulator.simulateCharge(
-                        startLevelPercent = chargeStartPct,
-                        targetLevelPercent = safeTarget,
-                        designCapacityMah = designCapacityMah,
-                        chargerWatts = chargerWatts.toDouble()
+
+                    val finishTime = FormatUtils.formatShortTime(
+                        System.currentTimeMillis() + result.minutesToEmpty * 60_000L
                     )
-                }
-
-                Text(
-                    text = stringResource(R.string.calc_start_level, chargeStartPct),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Slider(
-                    value = chargeStartPct.toFloat(),
-                    onValueChange = {
-                        val v = it.roundToInt().coerceIn(0, 95)
-                        chargeStartPct = v
-                        if (chargeTargetPct <= v) {
-                            chargeTargetPct = (v + 1).coerceAtMost(100)
-                        }
-                    },
-                    valueRange = 0f..95f
-                )
-
-                Text(
-                    text = stringResource(R.string.calc_target_level, safeTarget),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(80, 85, 90, 100).filter { it > chargeStartPct }.forEach { target ->
-                        FilterChip(
-                            selected = safeTarget == target,
-                            onClick = { chargeTargetPct = target },
-                            label = { Text("$target%") }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                         )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.calc_charger_power, chargerWatts.toDouble()),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Slider(
-                    value = chargerWatts,
-                    onValueChange = { chargerWatts = it.roundToInt().toFloat() },
-                    valueRange = 5f..100f
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(5f, 15f, 27f, 45f, 65f).forEach { w ->
-                        FilterChip(
-                            selected = kotlin.math.abs(chargerWatts - w) < 1f,
-                            onClick = { chargerWatts = w },
-                            label = { Text("${w.toInt()}W") }
-                        )
-                    }
-                    savedBenchmarks.take(3).forEach { bench ->
-                        val w = bench.avgPowerW.toFloat().coerceIn(5f, 100f)
-                        FilterChip(
-                            selected = kotlin.math.abs(chargerWatts - w) < 0.8f,
-                            onClick = { chargerWatts = w },
-                            label = { Text("${bench.label.take(12)} (${w.roundToInt()}W)") }
-                        )
-                    }
-                }
-
-                val finishTime = FormatUtils.formatShortTime(
-                    System.currentTimeMillis() + result.estimatedMinutes * 60_000L
-                )
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        KeyValueRow(
-                            label = stringResource(R.string.calc_result_total_charge),
-                            value = FormatUtils.formatEtaMinutes(result.estimatedMinutes),
-                            valueColor = semantic.charging
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyValueRow(
+                                label = stringResource(R.string.calc_result_to_empty),
+                                value = FormatUtils.formatEtaMinutes(result.minutesToEmpty),
+                                valueColor = semantic.discharging
+                            )
+                            if (result.minutesTo20Percent != null) {
+                                KeyValueRow(
+                                    label = stringResource(R.string.calc_result_to_20),
+                                    value = FormatUtils.formatEtaMinutes(result.minutesTo20Percent),
+                                    valueColor = semantic.tempAmber
+                                )
+                            }
+                            KeyValueRow(
+                                label = stringResource(R.string.calc_result_drain_rate),
+                                value = FormatUtils.formatRatePctPerHour(-result.ratePercentPerHour)
+                            )
+                            Text(
+                                text = stringResource(R.string.calc_finish_at, finishTime),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                TAB_CHARGE -> {
+                    val safeTarget = chargeTargetPct.coerceAtLeast((chargeStartPct + 1).coerceAtMost(100))
+                    val result = remember(chargeStartPct, safeTarget, chargerWatts, designCapacityMah) {
+                        BatteryRuntimeSimulator.simulateCharge(
+                            startLevelPercent = chargeStartPct,
+                            targetLevelPercent = safeTarget,
+                            designCapacityMah = designCapacityMah,
+                            chargerWatts = chargerWatts.toDouble()
                         )
-                        KeyValueRow(
-                            label = stringResource(R.string.calc_result_energy_added),
-                            value = String.format(java.util.Locale.getDefault(), "%.1f Wh", result.energyAddedWh)
+                    }
+
+                    Text(
+                        text = stringResource(R.string.calc_start_level, chargeStartPct),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = chargeStartPct.toFloat(),
+                        onValueChange = {
+                            val v = it.roundToInt().coerceIn(0, 95)
+                            chargeStartPct = v
+                            if (chargeTargetPct <= v) {
+                                chargeTargetPct = (v + 1).coerceAtMost(100)
+                            }
+                        },
+                        valueRange = 0f..95f
+                    )
+
+                    Text(
+                        text = stringResource(R.string.calc_target_level, safeTarget),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(80, 85, 90, 100).filter { it > chargeStartPct }.forEach { target ->
+                            FilterChip(
+                                selected = safeTarget == target,
+                                onClick = { chargeTargetPct = target },
+                                label = { Text("$target%") }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.calc_charger_power, chargerWatts.toDouble()),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = chargerWatts,
+                        onValueChange = { chargerWatts = it.roundToInt().toFloat() },
+                        valueRange = 5f..100f
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(5f, 15f, 27f, 45f, 65f).forEach { w ->
+                            FilterChip(
+                                selected = kotlin.math.abs(chargerWatts - w) < 1f,
+                                onClick = { chargerWatts = w },
+                                label = { Text("${w.toInt()}W") }
+                            )
+                        }
+                        savedBenchmarks.take(3).forEach { bench ->
+                            val w = bench.avgPowerW.toFloat().coerceIn(5f, 100f)
+                            FilterChip(
+                                selected = kotlin.math.abs(chargerWatts - w) < 0.8f,
+                                onClick = { chargerWatts = w },
+                                label = { Text("${bench.label.take(12)} (${w.roundToInt()}W)") }
+                            )
+                        }
+                    }
+
+                    val finishTime = FormatUtils.formatShortTime(
+                        System.currentTimeMillis() + result.estimatedMinutes * 60_000L
+                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                         )
-                        Text(
-                            text = stringResource(
-                                R.string.calc_result_cc_cv_split,
-                                FormatUtils.formatEtaMinutes(result.ccMinutes),
-                                FormatUtils.formatEtaMinutes(result.cvTaperMinutes)
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyValueRow(
+                                label = stringResource(R.string.calc_result_total_charge),
+                                value = FormatUtils.formatEtaMinutes(result.estimatedMinutes),
+                                valueColor = semantic.charging
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.calc_result_energy_added),
+                                value = String.format(Locale.getDefault(), "%.1f Wh", result.energyAddedWh)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.calc_result_cc_cv_split,
+                                    FormatUtils.formatEtaMinutes(result.ccMinutes),
+                                    FormatUtils.formatEtaMinutes(result.cvTaperMinutes)
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = stringResource(R.string.calc_finish_at, finishTime),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = semantic.full
+                            )
+                        }
+                    }
+                }
+
+                TAB_LIFESPAN -> {
+                    val sim = remember(lifeMinSoc, lifeMaxSoc, lifeAvgTempC, lifeDailyCycles, designCapacityMah) {
+                        LifespanProjectionEngine.simulate(
+                            minSocPercent = lifeMinSoc,
+                            maxSocPercent = lifeMaxSoc,
+                            avgTempC = lifeAvgTempC.toDouble(),
+                            dailyEnergyCycles = lifeDailyCycles.toDouble(),
+                            designCapacityMah = designCapacityMah
                         )
-                        Text(
-                            text = stringResource(R.string.calc_finish_at, finishTime),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = semantic.full
+                    }
+                    val storage = remember { LifespanProjectionEngine.storageAdvice(20.0) }
+
+                    Text(
+                        text = stringResource(R.string.lifespan_window_label, lifeMinSoc, lifeMaxSoc),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val windowPresets = listOf(
+                            0 to 100,
+                            20 to 80,
+                            30 to 80,
+                            40 to 80,
+                            20 to 85,
+                            15 to 90
                         )
+                        windowPresets.forEach { (lo, hi) ->
+                            FilterChip(
+                                selected = lifeMinSoc == lo && lifeMaxSoc == hi,
+                                onClick = {
+                                    lifeMinSoc = lo
+                                    lifeMaxSoc = hi
+                                },
+                                label = { Text("$lo–$hi%") }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(
+                            R.string.lifespan_avg_temp_label,
+                            FormatUtils.formatTemp(lifeAvgTempC.toDouble(), temperatureUnit)
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = lifeAvgTempC,
+                        onValueChange = { lifeAvgTempC = it.roundToInt().toFloat() },
+                        valueRange = 20f..45f
+                    )
+
+                    Text(
+                        text = stringResource(R.string.lifespan_daily_cycles_label, lifeDailyCycles.toDouble()),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = lifeDailyCycles,
+                        onValueChange = { lifeDailyCycles = (it * 10f).roundToInt() / 10f },
+                        valueRange = 0.3f..2.0f
+                    )
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyValueRow(
+                                label = stringResource(R.string.lifespan_years_to_80),
+                                value = String.format(Locale.getDefault(), "%.1f yr", sim.yearsTo80Health),
+                                valueColor = semantic.charging
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.lifespan_vs_full),
+                                value = String.format(Locale.getDefault(), "%.2f× (vs %.1f yr)", sim.lifespanMultiplierVsFull, sim.baselineYearsFull0To100),
+                                valueColor = if (sim.lifespanMultiplierVsFull >= 1.4) semantic.charging else semantic.full
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.lifespan_total_cycles),
+                                value = "~${sim.totalEquivalentCyclesTo80}"
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.lifespan_lifetime_kwh),
+                                value = String.format(Locale.getDefault(), "%.1f kWh", sim.lifetimeEnergyDeliveredKwh)
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                            )
+                            Text(
+                                text = stringResource(R.string.lifespan_storage_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.lifespan_storage_body,
+                                    storage.recommendedMinSoc,
+                                    storage.recommendedMaxSoc,
+                                    FormatUtils.formatTempThreshold(storage.recommendedMaxTempC, temperatureUnit),
+                                    storage.estimatedMonthlySelfDischargePct,
+                                    storage.estimatedMonthsBeforeTopUp
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                TAB_SMART_PLAN -> {
+                    val nowTime = LocalTime.now()
+                    val nowMin = nowTime.hour * 60 + nowTime.minute
+                    val wakeMin = wakeHour * 60
+                    val safePlanTarget = planTargetPct.coerceAtLeast((currentLevelPercent + 1).coerceAtMost(100))
+                    val plan = remember(currentLevelPercent, safePlanTarget, nowMin, wakeMin, chargerWatts, designCapacityMah) {
+                        SmartChargePlanner.plan(
+                            currentLevelPercent = currentLevelPercent.coerceIn(0, 99),
+                            targetLevelPercent = safePlanTarget,
+                            currentMinuteOfDay = nowMin,
+                            wakeUpMinuteOfDay = wakeMin,
+                            chargerWatts = chargerWatts.toDouble(),
+                            designCapacityMah = designCapacityMah
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.smart_plan_wake_label, SmartChargePlanner.formatMinuteOfDay(wakeMin)),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(5, 6, 7, 8, 9, 10).forEach { h ->
+                            FilterChip(
+                                selected = wakeHour == h,
+                                onClick = { wakeHour = h },
+                                label = { Text(String.format(Locale.US, "%02d:00", h)) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.calc_target_level, safePlanTarget),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(80, 85, 90, 100).filter { it > currentLevelPercent.coerceAtMost(99) }.forEach { tgt ->
+                            FilterChip(
+                                selected = safePlanTarget == tgt,
+                                onClick = { planTargetPct = tgt },
+                                label = { Text("$tgt%") }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.calc_charger_power, chargerWatts.toDouble()),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = chargerWatts,
+                        onValueChange = { chargerWatts = it.roundToInt().toFloat() },
+                        valueRange = 5f..100f
+                    )
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyValueRow(
+                                label = stringResource(R.string.smart_plan_ideal_plugin),
+                                value = if (plan.needsImmediatePlugIn) {
+                                    stringResource(R.string.smart_plan_plug_now)
+                                } else {
+                                    SmartChargePlanner.formatMinuteOfDay(plan.idealPlugInMinuteOfDay)
+                                },
+                                valueColor = semantic.charging
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.calc_result_total_charge),
+                                value = FormatUtils.formatEtaMinutes(plan.chargeDurationMinutes)
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.smart_plan_soak_saved),
+                                value = FormatUtils.formatEtaMinutes(plan.soakAvoidedMinutes),
+                                valueColor = semantic.full
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.smart_plan_cool_charger),
+                                value = stringResource(R.string.smart_plan_cool_charger_val, plan.recommendedCoolChargerWatts)
+                            )
+                        }
                     }
                 }
             }

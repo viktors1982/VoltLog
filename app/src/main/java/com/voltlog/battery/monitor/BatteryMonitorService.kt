@@ -419,11 +419,21 @@ class BatteryMonitorService : LifecycleService() {
     }
 
     private fun evaluateAndDispatchAlerts(reading: LiveBatteryReading) {
+        val settings = cachedSettings
         val alerts = alertEngine.evaluate(
             reading = reading,
-            thresholds = cachedSettings.toAlertThresholds()
+            thresholds = settings.toAlertThresholds()
         )
-        alerts.forEach { postAlertNotification(it) }
+        alerts.forEach { event ->
+            postAlertNotification(event)
+            if (settings.automationBroadcastsEnabled) {
+                AutomationBroadcastEmitter.emitAlert(
+                    context = this,
+                    event = event,
+                    designCapacityMah = settings.designCapacityMah
+                )
+            }
+        }
     }
 
     private suspend fun refreshExternalSurfaces(
@@ -757,6 +767,24 @@ class BatteryMonitorService : LifecycleService() {
                 val wattsStr = FormatUtils.formatAbsWatts(reading.powerW)
                 localized.getString(R.string.alert_slow_charger_title, wattsStr) to
                     localized.getString(R.string.alert_slow_charger_body)
+            }
+
+            BatteryAlertType.LITHIUM_PLATING_RISK -> {
+                val cRateVal = (event.thresholdValue ?: 50) / 100.0
+                localized.getString(R.string.alert_lithium_plating_title, tempStr) to
+                    localized.getString(R.string.alert_lithium_plating_body, cRateVal)
+            }
+
+            BatteryAlertType.TRICKLE_SOAK_WARNING -> {
+                val mins = event.thresholdValue ?: 45
+                localized.getString(R.string.alert_trickle_soak_title, reading.levelPercent) to
+                    localized.getString(R.string.alert_trickle_soak_body, mins)
+            }
+
+            BatteryAlertType.RAPID_HEATING -> {
+                val riseC = (event.thresholdValue ?: 30) / 10.0
+                localized.getString(R.string.alert_rapid_heating_title, tempStr) to
+                    localized.getString(R.string.alert_rapid_heating_body, riseC)
             }
         }
 

@@ -92,6 +92,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voltlog.battery.BuildConfig
 import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AppThemeMode
+import com.voltlog.battery.data.model.BatteryChargingPolicy
+import com.voltlog.battery.data.model.BatteryPartStatus
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.EnergyCurrency
@@ -99,16 +101,19 @@ import com.voltlog.battery.data.model.HudMetricMode
 import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.model.TemperatureUnit
+import com.voltlog.battery.monitor.AutomationBroadcastEmitter
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.FloatingHudOverlay
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.StatusPillBadge
+import com.voltlog.battery.ui.components.chargingPolicyLabel
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
 import com.voltlog.battery.ui.components.hudMetricModeLabel
 import com.voltlog.battery.ui.components.hudSizeModeLabel
+import com.voltlog.battery.ui.components.partStatusLabel
 import com.voltlog.battery.ui.components.temperatureUnitLabel
 import com.voltlog.battery.ui.components.themeModeLabel
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
@@ -492,7 +497,10 @@ fun SettingsScreen(
                     state.settings.coldChargeWarningEnabled ||
                     state.settings.thermalThrottleAlertEnabled ||
                     state.settings.fullChargeAlertEnabled ||
-                    state.settings.slowChargerAlertEnabled
+                    state.settings.slowChargerAlertEnabled ||
+                    state.settings.lithiumPlatingAlertEnabled ||
+                    state.settings.trickleSoakAlertEnabled ||
+                    state.settings.rapidHeatingAlertEnabled
                 val tempUnit = state.settings.temperatureUnit
 
                 SectionHeader(title = stringResource(R.string.section_alerts))
@@ -671,6 +679,42 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.setting_slow_charger_alert_desc),
                         checked = state.settings.slowChargerAlertEnabled,
                         onCheckedChange = { viewModel.setSlowChargerAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_lithium_plating_alert),
+                        subtitle = stringResource(R.string.setting_lithium_plating_desc),
+                        checked = state.settings.lithiumPlatingAlertEnabled,
+                        onCheckedChange = { viewModel.setLithiumPlatingAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_trickle_soak_alert),
+                        subtitle = stringResource(R.string.setting_trickle_soak_desc),
+                        checked = state.settings.trickleSoakAlertEnabled,
+                        onCheckedChange = { viewModel.setTrickleSoakAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_rapid_heating_alert),
+                        subtitle = stringResource(R.string.setting_rapid_heating_desc),
+                        checked = state.settings.rapidHeatingAlertEnabled,
+                        onCheckedChange = { viewModel.setRapidHeatingAlertEnabled(it) }
                     )
 
                     HorizontalDivider(
@@ -995,10 +1039,75 @@ fun SettingsScreen(
                             )
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { viewModel.exportDiagnosticReport(context) },
+                        enabled = !state.isExporting && !state.isImporting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.export_diagnostic_report))
+                    }
                 }
             }
 
-            // 3b. Energy Tariff & Longevity Goal (v2.2)
+            // 3b. Energy Tariff & Longevity Goal (v2.2) + Offline Automation (v3.0)
+            item {
+                val automationTestSentMsg = stringResource(R.string.automation_test_sent)
+                SectionHeader(title = stringResource(R.string.section_automation))
+                SettingsCard {
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_automation_broadcasts),
+                        subtitle = stringResource(R.string.setting_automation_broadcasts_desc),
+                        checked = state.settings.automationBroadcastsEnabled,
+                        onCheckedChange = { viewModel.setAutomationBroadcastsEnabled(it) }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText(
+                                        "VoltLog Automation",
+                                        AutomationBroadcastEmitter.formatIntentReference()
+                                    )
+                                )
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(copiedMsg)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(R.string.automation_copy_spec))
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.sendTestAutomationBroadcast(context)
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(automationTestSentMsg)
+                                }
+                            }
+                        ) {
+                            Text(text = stringResource(R.string.automation_test_button))
+                        }
+                    }
+                }
+            }
+
             item {
                 SectionHeader(title = stringResource(R.string.section_energy_longevity_prefs))
                 SettingsCard {
@@ -1368,6 +1477,20 @@ fun SettingsScreen(
                                 label = stringResource(R.string.diag_soh),
                                 value = priv.stateOfHealthPercent?.let { "$it%" } ?: "—",
                                 valueColor = semantic.charging
+                            )
+                        }
+                        if (priv.chargingPolicy != BatteryChargingPolicy.UNKNOWN) {
+                            KeyValueRow(
+                                label = stringResource(R.string.diag_charging_policy),
+                                value = chargingPolicyLabel(priv.chargingPolicy),
+                                valueColor = semantic.full
+                            )
+                        }
+                        if (priv.partStatus != BatteryPartStatus.UNKNOWN) {
+                            KeyValueRow(
+                                label = stringResource(R.string.diag_part_status),
+                                value = partStatusLabel(priv.partStatus),
+                                valueColor = if (priv.partStatus == BatteryPartStatus.ORIGINAL) semantic.charging else semantic.tempAmber
                             )
                         }
                         if (priv.hasBatteryStatsPermission) {

@@ -22,6 +22,7 @@ import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.ArchiveImportResult
+import com.voltlog.battery.monitor.AutomationBroadcastEmitter
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.PrivilegedBatteryInfo
 import com.voltlog.battery.monitor.VoltLogTileService
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,6 +333,129 @@ class SettingsViewModel(
     fun setLongevityGoalPercent(percent: Int) {
         viewModelScope.launch {
             settingsRepository.setLongevityGoalPercent(percent)
+        }
+    }
+
+    fun setLithiumPlatingAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setLithiumPlatingAlertEnabled(enabled)
+        }
+    }
+
+    fun setTrickleSoakAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setTrickleSoakAlertEnabled(enabled)
+        }
+    }
+
+    fun setRapidHeatingAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setRapidHeatingAlertEnabled(enabled)
+        }
+    }
+
+    fun setAutomationBroadcastsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutomationBroadcastsEnabled(enabled)
+        }
+    }
+
+    fun sendTestAutomationBroadcast(context: Context): Boolean {
+        val state = uiState.value
+        return AutomationBroadcastEmitter.emitTestBroadcast(
+            context = context,
+            reading = state.liveReading,
+            designCapacityMah = state.settings.designCapacityMah
+        )
+    }
+
+    fun exportDiagnosticReport(context: Context) {
+        if (!_isExporting.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                val settings = settingsRepository.getCurrentSettings()
+                val nowMs = System.currentTimeMillis()
+                val since7d = nowMs - (7L * 24L * 3_600_000L)
+                val chargingSessions = batteryRepository.observeChargingSessions(limit = 500).first()
+                val idleSessions = batteryRepository.observeRecentCompletedIdleSessions(limit = 30).first()
+                val recentSessions = batteryRepository.observeSessionsSince(since7d).first()
+                val samples = batteryRepository.getSamplesWindowChronological(sinceMs = since7d, limit = 15_000)
+                val live = batteryRepository.liveReading.value
+                val priv = runCatching { batteryRepository.readPrivilegedBatteryInfo() }.getOrNull()
+
+                val health = com.voltlog.battery.domain.BatteryHealthEstimator.estimate(chargingSessions, settings.designCapacityMah, nowMs)
+                val longevity = com.voltlog.battery.domain.BatteryLongevityCoach.evaluate(chargingSessions, settings.longevityGoalPercent, health.healthPercent, nowMs)
+                val ir = com.voltlog.battery.domain.InternalResistanceEstimator.estimate(samples)
+                val rul = com.voltlog.battery.domain.BatteryRulForecaster.forecast(health, live?.cycleCount, priv?.stateOfHealthPercent, ir, longevity)
+                val cal = com.voltlog.battery.domain.CalendarAgingAnalyzer.analyze(samples)
+                val soc = com.voltlog.battery.domain.SocWindowAnalyzer.analyze(samples, recentSessions)
+                val vp = com.voltlog.battery.domain.VoltageProfileAnalyzer.analyze(samples, ir?.medianMilliohms)
+                val ica = com.voltlog.battery.domain.IncrementalCapacityAnalyzer.analyze(samples, recentSessions)
+                val thermal = com.voltlog.battery.domain.ThermalExposureAnalyzer.analyze(samples)
+                val soak = com.voltlog.battery.domain.TrickleSoakAnalyzer.analyze(recentSessions)
+                val sources = com.voltlog.battery.domain.ChargingSourceComparator.compare(recentSessions)
+                val net = com.voltlog.battery.domain.NetworkDrainAnalyzer.analyze(samples, settings.designCapacityMah)
+                val disp = com.voltlog.battery.domain.DisplayPowerAnalyzer.analyze(samples, settings.designCapacityMah)
+                val doze = com.voltlog.battery.domain.DozeEfficiencyAnalyzer.analyze(idleSessions, settings.designCapacityMah)
+                val roi = com.voltlog.battery.domain.PowerSaveRoiAnalyzer.analyze(samples, settings.designCapacityMah)
+                val hm = com.voltlog.battery.domain.HourlyDrainHeatmapAnalyzer.analyze(samples)
+                val plan = com.voltlog.battery.domain.BatteryOptimizationAdvisor.buildPlan(
+                    longevityCoach = longevity, thermalExposure = thermal, calendarAging = cal,
+                    socWindow = soc, trickleSoak = soak, chargingSources = sources,
+                    networkComparison = net, displayPower = disp, dozeReport = doze,
+                    powerSaveRoi = roi, voltageProfile = vp
+                )
+
+                val markdown = com.voltlog.battery.domain.BatteryDiagnosticReportGenerator.generateMarkdown(
+                    com.voltlog.battery.domain.DiagnosticReportInput(
+                        deviceName = com.voltlog.battery.ui.components.FormatUtils.formatDeviceName(
+                            android.os.Build.MANUFACTURER,
+                            android.os.Build.MODEL
+                        ),
+                        androidVersion = "Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                        appVersion = "v${com.voltlog.battery.BuildConfig.VERSION_NAME}",
+                        designCapacityMah = settings.designCapacityMah,
+                        hardwareCycleCount = live?.cycleCount,
+                        healthReport = health,
+                        rulForecast = rul,
+                        internalResistance = ir,
+                        calendarAging = cal,
+                        socWindow = soc,
+                        voltageProfile = vp,
+                        icaReport = ica,
+                        thermalExposure = thermal,
+                        trickleSoak = soak,
+                        chargingSources = sources,
+                        networkComparison = net,
+                        displayPower = disp,
+                        dozeReport = doze,
+                        powerSaveRoi = roi,
+                        hourlyHeatmap = hm,
+                        optimizationPlan = plan
+                    )
+                )
+
+                val file = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+                    val f = java.io.File(dir, "voltlog_diagnostic_report.md")
+                    f.writeText(markdown, Charsets.UTF_8)
+                    f
+                }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                _exportEvents.emit(
+                    ExportEvent.ShareFile(
+                        uri = uri,
+                        mimeType = "text/markdown",
+                        fileName = file.name
+                    )
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _exportEvents.emit(ExportEvent.Error(err.message ?: "Unknown error"))
+            } finally {
+                _isExporting.value = false
+            }
         }
     }
 
