@@ -412,6 +412,72 @@ class VoltLogMigrationTest {
         }
     }
 
+    @Test
+    fun migration1To6_fullChainedUpgradePreservesDataAndAddsExcludeFromHealthColumn() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_sessions` (
+                        `mode`, `plugType`, `isActive`, `startTimeMs`, `endTimeMs`,
+                        `startElapsedRealtimeMs`, `endElapsedRealtimeMs`, `startUptimeMs`, `endUptimeMs`,
+                        `startLevel`, `endLevel`, `startChargeCounterUah`, `endChargeCounterUah`,
+                        `avgCurrentMa`, `peakAbsCurrentMa`, `avgPowerW`, `peakAbsPowerW`,
+                        `avgTempC`, `maxTempC`, `minVoltageMv`, `maxVoltageMv`,
+                        `sampleCount`, `currentSampleCount`, `powerSampleCount`
+                    ) VALUES (
+                        'CHARGING', 'AC', 0, 1750000000000, 1750003600000,
+                        1000, 3601000, 1000, 3601000,
+                        20, 80, 1040000, 4160000,
+                        4200.0, 6200.0, 18.2, 27.3,
+                        34.5, 38.0, 4050, 4420,
+                        720, 720, 720
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            val supportDb = createSupportDbProxy(conn)
+            VoltLogDatabase.MIGRATION_1_2.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_2_3.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_3_4.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_4_5.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_5_6.migrate(supportDb)
+            // Idempotent replay must not fail
+            VoltLogDatabase.MIGRATION_5_6.migrate(supportDb)
+
+            var foundExclude = false
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info(`battery_sessions`)").use { rs ->
+                    while (rs.next()) {
+                        if (rs.getString("name") == "excludeFromHealth") {
+                            foundExclude = true
+                            assertEquals("INTEGER", rs.getString("type"))
+                            assertEquals(1, rs.getInt("notnull"))
+                            assertEquals("0", rs.getString("dflt_value"))
+                        }
+                    }
+                }
+            }
+            assertTrue("Expected excludeFromHealth column on battery_sessions", foundExclude)
+
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT startLevel, excludeFromHealth FROM `battery_sessions` WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(20, rs.getInt(1))
+                    assertEquals(0, rs.getInt(2))
+                }
+                stmt.execute("UPDATE `battery_sessions` SET excludeFromHealth = 1 WHERE id = 1")
+                stmt.executeQuery("SELECT excludeFromHealth FROM `battery_sessions` WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(1, rs.getInt(1))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { stmt ->
             stmt.execute(

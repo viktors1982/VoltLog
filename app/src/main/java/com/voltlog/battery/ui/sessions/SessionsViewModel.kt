@@ -205,6 +205,17 @@ class SessionsViewModel(
         }
     }
 
+    fun setSessionExcludeFromHealth(
+        sessionId: Long,
+        excluded: Boolean
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                batteryRepository.updateSessionExcludeFromHealth(sessionId, excluded)
+            }
+        }
+    }
+
     fun deleteCompletedSession(
         sessionId: Long,
         onDeleted: () -> Unit = {},

@@ -19,6 +19,7 @@ import com.voltlog.battery.data.model.EnergyCurrency
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
+import com.voltlog.battery.domain.AdaptiveChargeTargetAdvice
 import com.voltlog.battery.domain.AppDrainCorrelator
 import com.voltlog.battery.domain.AppDrainStat
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
@@ -33,16 +34,31 @@ import com.voltlog.battery.domain.BatteryOptimizationAdvisor
 import com.voltlog.battery.domain.BatteryOptimizationPlan
 import com.voltlog.battery.domain.BatteryRulForecast
 import com.voltlog.battery.domain.BatteryRulForecaster
+import com.voltlog.battery.domain.BatterySafetyShieldAnalyzer
+import com.voltlog.battery.domain.BatterySafetyShieldReport
+import com.voltlog.battery.domain.BatterySwellingEvaluator
 import com.voltlog.battery.domain.CalendarAgingAnalyzer
 import com.voltlog.battery.domain.CalendarAgingReport
+import com.voltlog.battery.domain.ChargerSafetyAnalyzer
+import com.voltlog.battery.domain.ChargerSafetyReport
+import com.voltlog.battery.domain.ChargingEfficiencyAndCarbonAnalyzer
+import com.voltlog.battery.domain.ChargingEfficiencyReport
 import com.voltlog.battery.domain.ChargingSourceComparator
 import com.voltlog.battery.domain.ChargingSourceComparison
+import com.voltlog.battery.domain.ColdShutdownAndPeukertAnalyzer
+import com.voltlog.battery.domain.ColdShutdownPeukertReport
+import com.voltlog.battery.domain.CopperDissolutionGuard
+import com.voltlog.battery.domain.CopperDissolutionReport
 import com.voltlog.battery.domain.DailyBatteryStatsCalculator
 import com.voltlog.battery.domain.DiagnosticReportInput
+import com.voltlog.battery.domain.DifferentialVoltageAnalyzer
+import com.voltlog.battery.domain.DifferentialVoltageReport
 import com.voltlog.battery.domain.DisplayPowerAnalyzer
 import com.voltlog.battery.domain.DisplayPowerReport
 import com.voltlog.battery.domain.DozeEfficiencyAnalyzer
 import com.voltlog.battery.domain.DozeEfficiencyReport
+import com.voltlog.battery.domain.DrainAnomalyDetector
+import com.voltlog.battery.domain.DrainAnomalyReport
 import com.voltlog.battery.domain.EnergyCostCalculator
 import com.voltlog.battery.domain.EnergyCostSummary
 import com.voltlog.battery.domain.HourlyDrainHeatmap
@@ -51,24 +67,41 @@ import com.voltlog.battery.domain.IncrementalCapacityAnalyzer
 import com.voltlog.battery.domain.IncrementalCapacityReport
 import com.voltlog.battery.domain.InternalResistanceEstimate
 import com.voltlog.battery.domain.InternalResistanceEstimator
+import com.voltlog.battery.domain.LongitudinalTrendAnalyzer
+import com.voltlog.battery.domain.LongitudinalTrendReport
 import com.voltlog.battery.domain.LongevityCoachReport
+import com.voltlog.battery.domain.MicroShortDetector
+import com.voltlog.battery.domain.MicroShortReport
 import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.NetworkDrainComparison
 import com.voltlog.battery.domain.OvernightScorecard
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
 import com.voltlog.battery.domain.PowerSaveRoiAnalyzer
 import com.voltlog.battery.domain.PowerSaveRoiReport
+import com.voltlog.battery.domain.PowerSpikeDetector
 import com.voltlog.battery.domain.SinceLastChargeCalculator
+import com.voltlog.battery.domain.SmartChargeTargetAdvisor
 import com.voltlog.battery.domain.SocWindowAnalyzer
 import com.voltlog.battery.domain.SocWindowReport
+import com.voltlog.battery.domain.SwellingAssessment
+import com.voltlog.battery.domain.SwellingChecklistInput
+import com.voltlog.battery.domain.TempCompensatedResistanceAnalyzer
+import com.voltlog.battery.domain.TempCompensatedResistanceReport
 import com.voltlog.battery.domain.ThermalExposureAnalyzer
 import com.voltlog.battery.domain.ThermalExposureReport
+import com.voltlog.battery.domain.ThermalTrapAnalyzer
+import com.voltlog.battery.domain.ThermalTrapReport
 import com.voltlog.battery.domain.TrickleSoakAnalyzer
 import com.voltlog.battery.domain.TrickleSoakReport
+import com.voltlog.battery.domain.UsbSecurityAuditReport
+import com.voltlog.battery.domain.UsbSecurityGuard
+import com.voltlog.battery.domain.VoltageHysteresisAnalyzer
+import com.voltlog.battery.domain.VoltageHysteresisReport
 import com.voltlog.battery.domain.VoltageProfileAnalyzer
 import com.voltlog.battery.domain.VoltageProfileReport
 import com.voltlog.battery.domain.WeeklyBatteryBreakdown
 import com.voltlog.battery.monitor.AppUsageReader
+import com.voltlog.battery.monitor.PrivacySecurityAuditReport
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
 import com.voltlog.battery.ui.share.BatteryReportCardRenderer
@@ -130,7 +163,25 @@ data class AnalyticsUiState(
     val displayPower: DisplayPowerReport? = null,
     val dozeReport: DozeEfficiencyReport? = null,
     val powerSaveRoi: PowerSaveRoiReport? = null,
-    val optimizationPlan: BatteryOptimizationPlan? = null
+    val optimizationPlan: BatteryOptimizationPlan? = null,
+    // v4.0 Safety, Security & Super-Top Science Lab outputs
+    val safetyShield: BatterySafetyShieldReport? = null,
+    val microShort: MicroShortReport? = null,
+    val chargerSafety: ChargerSafetyReport? = null,
+    val usbSecurity: UsbSecurityAuditReport? = null,
+    val copperGuard: CopperDissolutionReport? = null,
+    val thermalTrap: ThermalTrapReport? = null,
+    val swellingAssessment: SwellingAssessment? = null,
+    val swellingChecklist: SwellingChecklistInput = SwellingChecklistInput(),
+    val privacyAudit: PrivacySecurityAuditReport? = null,
+    val dvDqReport: DifferentialVoltageReport? = null,
+    val tempCompResistance: TempCompensatedResistanceReport? = null,
+    val hysteresisReport: VoltageHysteresisReport? = null,
+    val coldShutdown: ColdShutdownPeukertReport? = null,
+    val weeklyTrend: LongitudinalTrendReport? = null,
+    val drainAnomalies: DrainAnomalyReport? = null,
+    val adaptiveChargeAdvice: AdaptiveChargeTargetAdvice? = null,
+    val chargingEfficiency: ChargingEfficiencyReport? = null
 )
 
 private data class RangeBundle(
@@ -141,7 +192,9 @@ private data class RangeBundle(
     val designCapacityMah: Int,
     val energyCost: EnergyCostSummary,
     val chargingSources: ChargingSourceComparison,
-    val trickleSoak: TrickleSoakReport
+    val trickleSoak: TrickleSoakReport,
+    val chargingEfficiency: ChargingEfficiencyReport,
+    val drainAnomalies: DrainAnomalyReport
 )
 
 private data class SampleLabBundle(
@@ -157,7 +210,14 @@ private data class SampleLabBundle(
     val hourlyHeatmap: HourlyDrainHeatmap,
     val displayPower: DisplayPowerReport,
     val powerSaveRoi: PowerSaveRoiReport,
-    val hardwareSohPercent: Int? = null
+    val hardwareSohPercent: Int? = null,
+    val chargerSafety: ChargerSafetyReport? = null,
+    val copperGuard: CopperDissolutionReport? = null,
+    val thermalTrap: ThermalTrapReport? = null,
+    val dvDqReport: DifferentialVoltageReport? = null,
+    val tempCompResistance: TempCompensatedResistanceReport? = null,
+    val hysteresisReport: VoltageHysteresisReport? = null,
+    val privacyAudit: PrivacySecurityAuditReport? = null
 )
 
 private data class GlobalHealthBundle(
@@ -165,7 +225,9 @@ private data class GlobalHealthBundle(
     val longevityCoach: LongevityCoachReport,
     val overnightScorecard: OvernightScorecard?,
     val dozeReport: DozeEfficiencyReport,
+    val microShort: MicroShortReport,
     val weeklyBreakdown: WeeklyBatteryBreakdown,
+    val weeklyTrend: LongitudinalTrendReport,
     val recentSessions7d: List<BatterySessionEntity>
 )
 
@@ -175,7 +237,8 @@ private data class AnalyticsPrefsSlice(
     val electricityPricePerKwh: Double,
     val energyCurrency: EnergyCurrency,
     val longevityGoalPercent: Int,
-    val firstLaunchTimestampMs: Long
+    val firstLaunchTimestampMs: Long,
+    val redactDeviceInReports: Boolean
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -189,6 +252,7 @@ class AnalyticsViewModel(
     private val selectedRange = MutableStateFlow(AnalyticsRange.HOURS_24)
     private val showWattsInChart = MutableStateFlow(false)
     private val manualRefreshTick = MutableStateFlow(0L)
+    private val swellingChecklistState = MutableStateFlow(SwellingChecklistInput())
 
     private val _shareEvents = MutableSharedFlow<ReportCardShareEvent>(extraBufferCapacity = 1)
     val shareEvents: SharedFlow<ReportCardShareEvent> = _shareEvents.asSharedFlow()
@@ -209,7 +273,8 @@ class AnalyticsViewModel(
                 electricityPricePerKwh = it.electricityPricePerKwh,
                 energyCurrency = it.energyCurrency,
                 longevityGoalPercent = it.longevityGoalPercent,
-                firstLaunchTimestampMs = it.firstLaunchTimestampMs
+                firstLaunchTimestampMs = it.firstLaunchTimestampMs,
+                redactDeviceInReports = it.redactDeviceInReports
             )
         }
         .distinctUntilChanged()
@@ -218,23 +283,25 @@ class AnalyticsViewModel(
         .map { it.designCapacityMah }
         .distinctUntilChanged()
 
-    private val sevenDaySessionsFlow = combine(
+    private val fourteenDaySessionsFlow = combine(
         windowClockFlow,
         manualRefreshTick
     ) { _, _ ->
         System.currentTimeMillis()
     }.flatMapLatest { nowMs ->
-        // 8-day query margin guarantees full 7 local calendar days even across 25h DST fall-back days.
-        val querySinceMs = nowMs - (8L * 24L * 3_600_000L)
+        // 15-day query margin covers full 14 local calendar days (This Week vs Last Week) across DST.
+        val querySinceMs = nowMs - (15L * 24L * 3_600_000L)
         batteryRepository.observeSessionsSince(querySinceMs).map { sessions -> nowMs to sessions }
     }
 
     private val globalHealthFlow = combine(
         batteryRepository.observeChargingSessions(limit = 500),
         batteryRepository.observeRecentCompletedIdleSessions(limit = 30),
-        sevenDaySessionsFlow,
+        fourteenDaySessionsFlow,
         prefsSliceFlow
-    ) { chargingSessions, idleSessions, (nowMs, recentSessions7d), prefs ->
+    ) { chargingSessions, idleSessions, (nowMs, recentSessions14d), prefs ->
+        val sevenDaysCutoff = nowMs - (8L * 24L * 3_600_000L)
+        val recentSessions7d = recentSessions14d.filter { it.endTimeMs >= sevenDaysCutoff }
         val health = BatteryHealthEstimator.estimate(
             sessions = chargingSessions,
             designCapacityMah = prefs.designCapacityMah,
@@ -254,9 +321,18 @@ class AnalyticsViewModel(
             idleSessions = idleSessions,
             designCapacityMah = prefs.designCapacityMah
         )
+        val microShort = MicroShortDetector.analyze(
+            idleSessions = idleSessions,
+            designCapacityMah = prefs.designCapacityMah
+        )
         val weekly = DailyBatteryStatsCalculator.compute(
             sessions = recentSessions7d,
             dayCount = 7,
+            nowMs = nowMs
+        )
+        val weeklyTrend = LongitudinalTrendAnalyzer.analyze(
+            sessions14d = recentSessions14d,
+            designCapacityMah = prefs.designCapacityMah,
             nowMs = nowMs
         )
         GlobalHealthBundle(
@@ -264,7 +340,9 @@ class AnalyticsViewModel(
             longevityCoach = longevity,
             overnightScorecard = overnight,
             dozeReport = dozeReport,
+            microShort = microShort,
             weeklyBreakdown = weekly,
+            weeklyTrend = weeklyTrend,
             recentSessions7d = recentSessions7d
         )
     }.flowOn(Dispatchers.Default)
@@ -299,6 +377,16 @@ class AnalyticsViewModel(
             )
             val chargingSources = ChargingSourceComparator.compare(sessions)
             val trickleSoak = TrickleSoakAnalyzer.analyze(sessions)
+            val windowDays = (range.hours / 24.0).coerceAtLeast(1.0)
+            val chargingEfficiency = ChargingEfficiencyAndCarbonAnalyzer.analyze(
+                sessions = sessions,
+                designCapacityMah = prefs.designCapacityMah,
+                windowDays = windowDays
+            )
+            val drainAnomalies = DrainAnomalyDetector.detect(
+                sessions = sessions,
+                designCapacityMah = prefs.designCapacityMah
+            )
             RangeBundle(
                 range = range,
                 summary = summary,
@@ -307,7 +395,9 @@ class AnalyticsViewModel(
                 designCapacityMah = prefs.designCapacityMah,
                 energyCost = energyCost,
                 chargingSources = chargingSources,
-                trickleSoak = trickleSoak
+                trickleSoak = trickleSoak,
+                chargingEfficiency = chargingEfficiency,
+                drainAnomalies = drainAnomalies
             )
         }
     }.flowOn(Dispatchers.Default)
@@ -343,18 +433,24 @@ class AnalyticsViewModel(
             val hardwareSoh = withContext(Dispatchers.IO) {
                 runCatching { batteryRepository.readPrivilegedBatteryInfo().stateOfHealthPercent }.getOrNull()
             }
+            val privacyAudit = runCatching { batteryRepository.runPrivacySecurityAudit() }.getOrNull()
             emit(
                 labResults.copy(
                     hasUsageAccess = usageGranted,
                     appDrainItems = items,
                     networkDrainComparison = networkComparison,
-                    hardwareSohPercent = hardwareSoh
+                    hardwareSohPercent = hardwareSoh,
+                    privacyAudit = privacyAudit
                 )
             )
         }
     }
 
-    private val uiFilterFlow = combine(selectedCategory, showWattsInChart) { cat, watts -> cat to watts }
+    private val uiFilterFlow = combine(
+        selectedCategory,
+        showWattsInChart,
+        swellingChecklistState
+    ) { cat, watts, checklist -> Triple(cat, watts, checklist) }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         rangeDataFlow,
@@ -362,7 +458,7 @@ class AnalyticsViewModel(
         sampleLabFlow,
         uiFilterFlow,
         prefsSliceFlow
-    ) { rangeBundle, globalBundle, labBundle, (category, showWatts), prefs ->
+    ) { rangeBundle, globalBundle, labBundle, (category, showWatts, checklist), prefs ->
         val insights = BatteryInsightEngine.analyze(
             sessions = globalBundle.recentSessions7d,
             designCapacityMah = prefs.designCapacityMah,
@@ -370,12 +466,50 @@ class AnalyticsViewModel(
             thermalReport = labBundle.thermalExposure
         )
         val live = batteryRepository.liveReading.value
+        val liveBuffer = batteryRepository.liveBuffer.value
         val rulForecast = BatteryRulForecaster.forecast(
             healthReport = globalBundle.healthReport,
             hardwareCycleCount = live?.cycleCount,
             hardwareSohPercent = labBundle.hardwareSohPercent,
             internalResistance = labBundle.internalResistance,
             longevityReport = globalBundle.longevityCoach
+        )
+        val usbSecurity = UsbSecurityGuard.auditHistory(
+            liveReading = live,
+            sessions = rangeBundle.sessions
+        )
+        val swelling = BatterySwellingEvaluator.evaluate(
+            liveHealthState = live?.health,
+            internalResistanceMilliohms = labBundle.tempCompResistance?.compensated25CMilliohms
+                ?: labBundle.internalResistance?.medianMilliohms,
+            measuredHealthPercent = globalBundle.healthReport.healthPercent,
+            thermalExposure = labBundle.thermalExposure,
+            microShort = globalBundle.microShort,
+            checklist = checklist
+        )
+        val liveVelocity = PowerSpikeDetector.analyze(liveBuffer)
+        val safetyShield = BatterySafetyShieldAnalyzer.evaluate(
+            liveReading = live,
+            thermalExposure = labBundle.thermalExposure,
+            thermalVelocity = liveVelocity,
+            microShort = globalBundle.microShort,
+            chargerSafety = labBundle.chargerSafety,
+            usbAudit = usbSecurity,
+            copperGuard = labBundle.copperGuard,
+            thermalTrap = labBundle.thermalTrap,
+            swelling = swelling
+        )
+        val coldShutdown = ColdShutdownAndPeukertAnalyzer.analyze(
+            liveReading = live,
+            designCapacityMah = prefs.designCapacityMah,
+            r25Milliohms = labBundle.tempCompResistance?.compensated25CMilliohms
+                ?: labBundle.internalResistance?.medianMilliohms,
+            avgActiveDischargeMa = rangeBundle.summary.discharge.weightedAvgCurrentMa
+        )
+        val adaptiveChargeAdvice = SmartChargeTargetAdvisor.advise(
+            weeklyBreakdown = globalBundle.weeklyBreakdown,
+            measuredHealthPercent = globalBundle.healthReport.healthPercent,
+            liveReading = live
         )
         val optimizationPlan = BatteryOptimizationAdvisor.buildPlan(
             longevityCoach = globalBundle.longevityCoach,
@@ -388,7 +522,11 @@ class AnalyticsViewModel(
             displayPower = labBundle.displayPower,
             dozeReport = globalBundle.dozeReport,
             powerSaveRoi = labBundle.powerSaveRoi,
-            voltageProfile = labBundle.voltageProfile
+            voltageProfile = labBundle.voltageProfile,
+            chargerSafety = labBundle.chargerSafety,
+            copperGuard = labBundle.copperGuard,
+            microShort = globalBundle.microShort,
+            thermalTrap = labBundle.thermalTrap
         )
         AnalyticsUiState(
             selectedCategory = category,
@@ -421,7 +559,24 @@ class AnalyticsViewModel(
             displayPower = labBundle.displayPower,
             dozeReport = globalBundle.dozeReport,
             powerSaveRoi = labBundle.powerSaveRoi,
-            optimizationPlan = optimizationPlan
+            optimizationPlan = optimizationPlan,
+            safetyShield = safetyShield,
+            microShort = globalBundle.microShort,
+            chargerSafety = labBundle.chargerSafety,
+            usbSecurity = usbSecurity,
+            copperGuard = labBundle.copperGuard,
+            thermalTrap = labBundle.thermalTrap,
+            swellingAssessment = swelling,
+            swellingChecklist = checklist,
+            privacyAudit = labBundle.privacyAudit,
+            dvDqReport = labBundle.dvDqReport,
+            tempCompResistance = labBundle.tempCompResistance,
+            hysteresisReport = labBundle.hysteresisReport,
+            coldShutdown = coldShutdown,
+            weeklyTrend = globalBundle.weeklyTrend,
+            drainAnomalies = rangeBundle.drainAnomalies,
+            adaptiveChargeAdvice = adaptiveChargeAdvice,
+            chargingEfficiency = rangeBundle.chargingEfficiency
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -448,6 +603,23 @@ class AnalyticsViewModel(
             val hourlyHeatmap = HourlyDrainHeatmapAnalyzer.analyze(windowSamples)
             val displayPower = DisplayPowerAnalyzer.analyze(windowSamples, designCapacityMah)
             val powerSaveRoi = PowerSaveRoiAnalyzer.analyze(windowSamples, designCapacityMah)
+            val chargerSafety = ChargerSafetyAnalyzer.analyze(
+                samples = windowSamples,
+                sessions = windowSessions,
+                liveBuffer = batteryRepository.liveBuffer.value
+            )
+            val copperGuard = CopperDissolutionGuard.analyze(windowSamples, windowSessions)
+            val tempCompResistance = TempCompensatedResistanceAnalyzer.analyze(windowSamples)
+            val effectiveRi = tempCompResistance.compensated25CMilliohms ?: resistance?.medianMilliohms
+            val thermalTrap = ThermalTrapAnalyzer.analyze(windowSamples, effectiveRi)
+            val dvDqReport = DifferentialVoltageAnalyzer.analyze(
+                samples = windowSamples,
+                designCapacityMah = designCapacityMah,
+                internalResistanceMilliohms = effectiveRi,
+                calendarAging = calendarAging,
+                socWindow = socWindow
+            )
+            val hysteresisReport = VoltageHysteresisAnalyzer.analyze(windowSamples, effectiveRi)
             SampleLabBundle(
                 hasUsageAccess = false,
                 appDrainItems = emptyList(),
@@ -460,7 +632,13 @@ class AnalyticsViewModel(
                 icaReport = icaReport,
                 hourlyHeatmap = hourlyHeatmap,
                 displayPower = displayPower,
-                powerSaveRoi = powerSaveRoi
+                powerSaveRoi = powerSaveRoi,
+                chargerSafety = chargerSafety,
+                copperGuard = copperGuard,
+                thermalTrap = thermalTrap,
+                dvDqReport = dvDqReport,
+                tempCompResistance = tempCompResistance,
+                hysteresisReport = hysteresisReport
             )
         } catch (ce: CancellationException) {
             throw ce
@@ -551,6 +729,10 @@ class AnalyticsViewModel(
         manualRefreshTick.value = System.currentTimeMillis()
     }
 
+    fun updateSwellingChecklist(transform: (SwellingChecklistInput) -> SwellingChecklistInput) {
+        swellingChecklistState.value = transform(swellingChecklistState.value)
+    }
+
     fun createUsageAccessIntent() = appUsageReader.createUsageAccessSettingsIntent()
 
     fun shareDiagnosticReport(context: Context) {
@@ -558,6 +740,7 @@ class AnalyticsViewModel(
             try {
                 val state = uiState.value
                 val live = batteryRepository.liveReading.value
+                val settings = settingsRepository.getCurrentSettings()
                 val reportText = withContext(Dispatchers.Default) {
                     BatteryDiagnosticReportGenerator.generateMarkdown(
                         DiagnosticReportInput(
@@ -581,7 +764,20 @@ class AnalyticsViewModel(
                             dozeReport = state.dozeReport,
                             powerSaveRoi = state.powerSaveRoi,
                             hourlyHeatmap = state.hourlyHeatmap,
-                            optimizationPlan = state.optimizationPlan
+                            optimizationPlan = state.optimizationPlan,
+                            safetyShield = state.safetyShield,
+                            microShort = state.microShort,
+                            chargerSafety = state.chargerSafety,
+                            usbSecurity = state.usbSecurity,
+                            copperGuard = state.copperGuard,
+                            thermalTrap = state.thermalTrap,
+                            dvDqReport = state.dvDqReport,
+                            tempCompResistance = state.tempCompResistance,
+                            hysteresisReport = state.hysteresisReport,
+                            coldShutdown = state.coldShutdown,
+                            weeklyTrend = state.weeklyTrend,
+                            chargingEfficiency = state.chargingEfficiency,
+                            redactDeviceInfo = settings.redactDeviceInReports
                         )
                     )
                 }

@@ -96,7 +96,8 @@ import kotlin.math.abs
 fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
     modifier: Modifier = Modifier,
-    onOpenSmartPlanner: () -> Unit = {}
+    onOpenSmartPlanner: () -> Unit = {},
+    onOpenSession: (Long) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -212,14 +213,30 @@ fun AnalyticsScreen(
                 }
             }
 
-            // v3.0: Personalized Battery Optimization Advisor & Care Score (Overview)
+            // v3.0 + v4.0: Personalized Battery Optimization Advisor, Safety Shield & Week-over-Week Trend (Overview)
             if (cat == AnalyticsCategory.OVERVIEW) {
+                state.safetyShield?.let { shield ->
+                    item {
+                        SafetyShieldHeroCard(report = shield)
+                    }
+                }
+
                 state.optimizationPlan?.let { plan ->
                     item {
                         OptimizationActionPlanCard(
                             plan = plan,
                             temperatureUnit = state.temperatureUnit,
-                            onOpenSmartPlanner = onOpenSmartPlanner
+                            onOpenSmartPlanner = onOpenSmartPlanner,
+                            onOpenSafetyTab = { viewModel.selectCategory(AnalyticsCategory.SAFETY) }
+                        )
+                    }
+                }
+
+                state.weeklyTrend?.let { trend ->
+                    item {
+                        WeeklyTrendComparisonCard(
+                            report = trend,
+                            temperatureUnit = state.temperatureUnit
                         )
                     }
                 }
@@ -231,6 +248,57 @@ fun AnalyticsScreen(
                             insights = state.insights,
                             temperatureUnit = state.temperatureUnit
                         )
+                    }
+                }
+            }
+
+            // v4.0: Dedicated Safety & Security Hub (7 research-backed safety & privacy modules)
+            if (cat == AnalyticsCategory.SAFETY) {
+                state.safetyShield?.let { shield ->
+                    item {
+                        SafetyShieldHeroCard(report = shield)
+                    }
+                }
+                state.usbSecurity?.let { usb ->
+                    item {
+                        UsbSecurityAuditCard(report = usb)
+                    }
+                }
+                state.chargerSafety?.let { cs ->
+                    item {
+                        ChargerSafetyGuardCard(report = cs)
+                    }
+                }
+                state.microShort?.let { ms ->
+                    item {
+                        MicroShortSafetyCard(report = ms)
+                    }
+                }
+                state.copperGuard?.let { cg ->
+                    item {
+                        CopperDissolutionCard(report = cg)
+                    }
+                }
+                state.thermalTrap?.let { tt ->
+                    item {
+                        ThermalTrapCoolingCard(
+                            report = tt,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+                state.swellingAssessment?.let { sw ->
+                    item {
+                        SwellingChecklistAndEmergencyCard(
+                            assessment = sw,
+                            checklist = state.swellingChecklist,
+                            onUpdateChecklist = { viewModel.updateSwellingChecklist(it) }
+                        )
+                    }
+                }
+                state.privacyAudit?.let { pa ->
+                    item {
+                        PrivacySecurityAuditCard(report = pa)
                     }
                 }
             }
@@ -284,6 +352,32 @@ fun AnalyticsScreen(
                         IncrementalCapacityCard(report = ica)
                     }
                 }
+                state.dvDqReport?.let { dv ->
+                    item {
+                        DifferentialVoltageCard(report = dv)
+                    }
+                }
+                state.tempCompResistance?.let { tcr ->
+                    item {
+                        TempCompensatedResistanceCard(
+                            report = tcr,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+                state.hysteresisReport?.let { hyst ->
+                    item {
+                        VoltageHysteresisCard(report = hyst)
+                    }
+                }
+                state.coldShutdown?.let { cs ->
+                    item {
+                        ColdShutdownPeukertCard(
+                            report = cs,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
             }
 
             // 7-Day Daily Breakdown & Overnight Scorecard (Overview + Drain & Sleep)
@@ -323,6 +417,15 @@ fun AnalyticsScreen(
             }
 
             if (cat == AnalyticsCategory.CHARGING_HEAT) {
+                state.adaptiveChargeAdvice?.let { adv ->
+                    item {
+                        AdaptiveChargeTargetCard(
+                            advice = adv,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+
                 state.trickleSoak?.let { soak ->
                     item {
                         TrickleSoakCard(
@@ -341,6 +444,21 @@ fun AnalyticsScreen(
                     }
                 }
 
+                state.chargingEfficiency?.let { eff ->
+                    item {
+                        ChargingEfficiencyCarbonCard(report = eff)
+                    }
+                }
+
+                state.thermalTrap?.let { tt ->
+                    item {
+                        ThermalTrapCoolingCard(
+                            report = tt,
+                            temperatureUnit = state.temperatureUnit
+                        )
+                    }
+                }
+
                 val energyCost = state.energyCost
                 if (energyCost != null) {
                     item {
@@ -354,6 +472,16 @@ fun AnalyticsScreen(
 
             // Drain, Display, Radio & Battery Saver ROI (Drain & Sleep + key radio on Overview)
             if (cat == AnalyticsCategory.DRAIN_SLEEP) {
+                state.drainAnomalies?.let { anom ->
+                    item {
+                        DrainAnomalyAuditorCard(
+                            report = anom,
+                            temperatureUnit = state.temperatureUnit,
+                            onOpenSession = onOpenSession
+                        )
+                    }
+                }
+
                 state.hourlyHeatmap?.let { hm ->
                     item {
                         HourlyHeatmapCard(
@@ -642,6 +770,17 @@ private fun BatteryHealthCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (report.excludedSessionCount > 0) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.health_excluded_sessions_note,
+                            report.excludedSessionCount,
+                            report.excludedSessionCount
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantic.tempAmber
+                    )
+                }
             } else {
                 Text(
                     text = stringResource(R.string.health_insufficient_hint),

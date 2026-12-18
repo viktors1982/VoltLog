@@ -33,6 +33,9 @@ interface BatteryDao {
     @Query("UPDATE battery_sessions SET note = :note, tag = :tag WHERE id = :sessionId")
     suspend fun updateSessionAnnotation(sessionId: Long, note: String, tag: String): Int
 
+    @Query("UPDATE battery_sessions SET excludeFromHealth = :excluded WHERE id = :sessionId")
+    suspend fun updateSessionExcludeFromHealth(sessionId: Long, excluded: Boolean): Int
+
     @Query(
         """
         SELECT * FROM battery_sessions

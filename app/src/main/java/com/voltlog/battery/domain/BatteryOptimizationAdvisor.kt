@@ -20,6 +20,10 @@ enum class OptimizationRecommendationType {
     REDUCE_DEEP_DISCHARGES,
     USE_BATTERY_SAVER,
     FUEL_GAUGE_CALIBRATION_CHECK,
+    FIX_UNSTABLE_CHARGER,
+    AVOID_DEEP_VOLTAGE_DISCHARGE,
+    CHECK_SELF_DISCHARGE_SAFETY,
+    CHECK_THERMAL_TRAP,
     EXCELLENT_CARE_HABITS
 }
 
@@ -55,7 +59,11 @@ object BatteryOptimizationAdvisor {
         displayPower: DisplayPowerReport? = null,
         dozeReport: DozeEfficiencyReport? = null,
         powerSaveRoi: PowerSaveRoiReport? = null,
-        voltageProfile: VoltageProfileReport? = null
+        voltageProfile: VoltageProfileReport? = null,
+        chargerSafety: ChargerSafetyReport? = null,
+        copperGuard: CopperDissolutionReport? = null,
+        microShort: MicroShortReport? = null,
+        thermalTrap: ThermalTrapReport? = null
     ): BatteryOptimizationPlan {
         val recs = mutableListOf<OptimizationRecommendation>()
         var penaltyPoints = 0
@@ -213,6 +221,71 @@ object BatteryOptimizationAdvisor {
                     impact = RecommendationImpact.MEDIUM,
                     target = OptimizationActionTarget.NONE,
                     primaryMetric = voltageProfile.suddenPercentJumpCount.toDouble()
+                )
+            )
+        }
+
+        // 11. v4.0 Unstable charger / faulty USB-C cable safety warning
+        if (chargerSafety != null &&
+            (chargerSafety.grade == ChargerSafetyGrade.D || chargerSafety.grade == ChargerSafetyGrade.F)
+        ) {
+            penaltyPoints += 14
+            extraLifespanPct += 20
+            recs.add(
+                OptimizationRecommendation(
+                    type = OptimizationRecommendationType.FIX_UNSTABLE_CHARGER,
+                    impact = RecommendationImpact.HIGH,
+                    target = OptimizationActionTarget.SAFETY_TAB,
+                    primaryMetric = chargerSafety.ccCurrentRipplePercent,
+                    secondaryMetric = chargerSafety.disconnectLoopCount.toDouble()
+                )
+            )
+        }
+
+        // 12. v4.0 Deep-discharge copper dissolution warning
+        if (copperGuard != null &&
+            (copperGuard.risk == CopperDissolutionRisk.HIGH || copperGuard.risk == CopperDissolutionRisk.MODERATE)
+        ) {
+            penaltyPoints += if (copperGuard.risk == CopperDissolutionRisk.HIGH) 14 else 8
+            extraLifespanPct += 18
+            recs.add(
+                OptimizationRecommendation(
+                    type = OptimizationRecommendationType.AVOID_DEEP_VOLTAGE_DISCHARGE,
+                    impact = if (copperGuard.risk == CopperDissolutionRisk.HIGH) RecommendationImpact.HIGH else RecommendationImpact.MEDIUM,
+                    target = OptimizationActionTarget.SAFETY_TAB,
+                    primaryMetric = copperGuard.lowestVoltageMv?.toDouble(),
+                    secondaryMetric = copperGuard.deepBelow10PctSessions.toDouble()
+                )
+            )
+        }
+
+        // 13. v4.0 Suspected internal self-discharge / micro-short check
+        if (microShort != null && microShort.risk == MicroShortRisk.SUSPECTED_SELF_DISCHARGE) {
+            penaltyPoints += 16
+            recs.add(
+                OptimizationRecommendation(
+                    type = OptimizationRecommendationType.CHECK_SELF_DISCHARGE_SAFETY,
+                    impact = RecommendationImpact.HIGH,
+                    target = OptimizationActionTarget.SAFETY_TAB,
+                    primaryMetric = microShort.medianHighSleepDrainPctPerHour
+                )
+            )
+        }
+
+        // 14. v4.0 External thermal trap / pillow charging risk
+        if (thermalTrap != null &&
+            (thermalTrap.status == ThermalDissipationStatus.EXTERNAL_HEAT_TRAP ||
+                thermalTrap.status == ThermalDissipationStatus.INSULATED_SLOW_COOLING)
+        ) {
+            penaltyPoints += 10
+            extraLifespanPct += 12
+            recs.add(
+                OptimizationRecommendation(
+                    type = OptimizationRecommendationType.CHECK_THERMAL_TRAP,
+                    impact = RecommendationImpact.MEDIUM,
+                    target = OptimizationActionTarget.SAFETY_TAB,
+                    primaryMetric = thermalTrap.externalHeatTrapMinutes.toDouble(),
+                    secondaryMetric = thermalTrap.avgCoolingRateCPerMin
                 )
             )
         }

@@ -362,6 +362,36 @@ class SettingsViewModel(
         }
     }
 
+    fun setUnstableChargerAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setUnstableChargerAlertEnabled(enabled)
+        }
+    }
+
+    fun setUsbSecurityAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setUsbSecurityAlertEnabled(enabled)
+        }
+    }
+
+    fun setDeepDischargeAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDeepDischargeAlertEnabled(enabled)
+        }
+    }
+
+    fun setDailyBudgetTargetHour(hour: Int) {
+        viewModelScope.launch {
+            settingsRepository.setDailyBudgetTargetHour(hour)
+        }
+    }
+
+    fun setRedactDeviceInReports(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setRedactDeviceInReports(enabled)
+        }
+    }
+
     fun sendTestAutomationBroadcast(context: Context): Boolean {
         val state = uiState.value
         return AutomationBroadcastEmitter.emitTestBroadcast(
@@ -405,11 +435,33 @@ class SettingsViewModel(
                     val doze = com.voltlog.battery.domain.DozeEfficiencyAnalyzer.analyze(idleSessions, settings.designCapacityMah)
                     val roi = com.voltlog.battery.domain.PowerSaveRoiAnalyzer.analyze(samples, settings.designCapacityMah)
                     val hm = com.voltlog.battery.domain.HourlyDrainHeatmapAnalyzer.analyze(samples)
+                    val microShort = com.voltlog.battery.domain.MicroShortDetector.analyze(idleSessions, settings.designCapacityMah)
+                    val chargerSafety = com.voltlog.battery.domain.ChargerSafetyAnalyzer.analyze(samples, recentSessions, batteryRepository.liveBuffer.value)
+                    val usbSecurity = com.voltlog.battery.domain.UsbSecurityGuard.auditHistory(live, recentSessions)
+                    val copperGuard = com.voltlog.battery.domain.CopperDissolutionGuard.analyze(samples, recentSessions)
+                    val tempCompIr = com.voltlog.battery.domain.TempCompensatedResistanceAnalyzer.analyze(samples)
+                    val effRi = tempCompIr.compensated25CMilliohms ?: ir?.medianMilliohms
+                    val thermalTrap = com.voltlog.battery.domain.ThermalTrapAnalyzer.analyze(samples, effRi)
+                    val dvDq = com.voltlog.battery.domain.DifferentialVoltageAnalyzer.analyze(samples, settings.designCapacityMah, effRi, cal, soc)
+                    val hyst = com.voltlog.battery.domain.VoltageHysteresisAnalyzer.analyze(samples, effRi)
+                    val coldShutdown = com.voltlog.battery.domain.ColdShutdownAndPeukertAnalyzer.analyze(live, settings.designCapacityMah, effRi)
+                    val chargeEff = com.voltlog.battery.domain.ChargingEfficiencyAndCarbonAnalyzer.analyze(recentSessions, settings.designCapacityMah, 7.0)
+                    val safetyShield = com.voltlog.battery.domain.BatterySafetyShieldAnalyzer.evaluate(
+                        liveReading = live,
+                        thermalExposure = thermal,
+                        microShort = microShort,
+                        chargerSafety = chargerSafety,
+                        usbAudit = usbSecurity,
+                        copperGuard = copperGuard,
+                        thermalTrap = thermalTrap
+                    )
                     val plan = com.voltlog.battery.domain.BatteryOptimizationAdvisor.buildPlan(
                         longevityCoach = longevity, thermalExposure = thermal, calendarAging = cal,
                         socWindow = soc, trickleSoak = soak, chargingSources = sources,
                         networkComparison = net, displayPower = disp, dozeReport = doze,
-                        powerSaveRoi = roi, voltageProfile = vp
+                        powerSaveRoi = roi, voltageProfile = vp,
+                        chargerSafety = chargerSafety, copperGuard = copperGuard,
+                        microShort = microShort, thermalTrap = thermalTrap
                     )
 
                     com.voltlog.battery.domain.BatteryDiagnosticReportGenerator.generateMarkdown(
@@ -437,7 +489,19 @@ class SettingsViewModel(
                             dozeReport = doze,
                             powerSaveRoi = roi,
                             hourlyHeatmap = hm,
-                            optimizationPlan = plan
+                            optimizationPlan = plan,
+                            safetyShield = safetyShield,
+                            microShort = microShort,
+                            chargerSafety = chargerSafety,
+                            usbSecurity = usbSecurity,
+                            copperGuard = copperGuard,
+                            thermalTrap = thermalTrap,
+                            dvDqReport = dvDq,
+                            tempCompResistance = tempCompIr,
+                            hysteresisReport = hyst,
+                            coldShutdown = coldShutdown,
+                            chargingEfficiency = chargeEff,
+                            redactDeviceInfo = settings.redactDeviceInReports
                         )
                     )
                 }

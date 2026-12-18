@@ -193,6 +193,9 @@ fun VoltLogNavHost(
                             launchSingleTop = true
                             restoreState = true
                         }
+                    },
+                    onOpenSession = { sessionId ->
+                        navController.navigate("session/$sessionId")
                     }
                 )
             }

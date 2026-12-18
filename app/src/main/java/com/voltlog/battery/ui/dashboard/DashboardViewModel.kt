@@ -20,8 +20,13 @@ import com.voltlog.battery.domain.BypassChargingDetector
 import com.voltlog.battery.domain.BypassPowerStatus
 import com.voltlog.battery.domain.CRateAndPlatingAnalyzer
 import com.voltlog.battery.domain.CRatePlatingStatus
+import com.voltlog.battery.domain.ChargerSafetyAnalyzer
 import com.voltlog.battery.domain.ChargingClassification
 import com.voltlog.battery.domain.ChargingSpeedClassifier
+import com.voltlog.battery.domain.ColdShutdownAndPeukertAnalyzer
+import com.voltlog.battery.domain.ColdShutdownPeukertReport
+import com.voltlog.battery.domain.DailyBatteryBudget
+import com.voltlog.battery.domain.DailyBudgetTracker
 import com.voltlog.battery.domain.LiveThermalAndSpikeStatus
 import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
@@ -29,6 +34,11 @@ import com.voltlog.battery.domain.PowerSpikeDetector
 import com.voltlog.battery.domain.ReviewPromptPolicy
 import com.voltlog.battery.domain.SinceLastChargeCalculator
 import com.voltlog.battery.domain.SinceLastChargeStats
+import com.voltlog.battery.domain.UsbPortSecurityStatus
+import com.voltlog.battery.domain.UsbSecurityGuard
+import com.voltlog.battery.domain.UsbSecurityLevel
+import java.time.LocalTime
+import kotlin.math.abs
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.share.BatteryReportCardRenderer
 import kotlinx.coroutines.CancellationException
@@ -69,7 +79,17 @@ data class DashboardUiState(
     val thermalAndSpike: LiveThermalAndSpikeStatus? = null,
     val sinceLastCharge: SinceLastChargeStats? = null,
     val savedBenchmarks: List<ChargerBenchmarkEntity> = emptyList(),
-    val showReviewPrompt: Boolean = false
+    val showReviewPrompt: Boolean = false,
+    // v4.0 Live Safety, Security & Daily Budget pacing
+    val usbSecurityStatus: UsbPortSecurityStatus = UsbPortSecurityStatus(
+        level = UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY,
+        plugType = com.voltlog.battery.data.model.PlugType.NONE,
+        connectedUsbCount = 0,
+        externalHidCount = 0
+    ),
+    val isChargerUnstableLive: Boolean = false,
+    val coldShutdownPreview: ColdShutdownPeukertReport? = null,
+    val dailyBudget: DailyBatteryBudget? = null
 )
 
 class DashboardViewModel(
@@ -145,6 +165,12 @@ class DashboardViewModel(
         val cRateStatus = CRateAndPlatingAnalyzer.analyze(reading, settings.designCapacityMah)
         val bypassStatus = BypassChargingDetector.detectLive(reading)
         val thermalAndSpike = PowerSpikeDetector.analyze(buffer)
+        val usbSecurity = UsbSecurityGuard.evaluateLive(reading)
+        val chargerUnstableLive = ChargerSafetyAnalyzer.isLiveBufferUnstable(buffer)
+        val coldShutdown = ColdShutdownAndPeukertAnalyzer.analyze(
+            liveReading = reading,
+            designCapacityMah = settings.designCapacityMah
+        )
 
         DashboardUiState(
             reading = reading,
@@ -158,7 +184,10 @@ class DashboardViewModel(
             chargingClassification = chargingClass,
             cRateStatus = cRateStatus,
             bypassStatus = bypassStatus,
-            thermalAndSpike = thermalAndSpike
+            thermalAndSpike = thermalAndSpike,
+            usbSecurityStatus = usbSecurity,
+            isChargerUnstableLive = chargerUnstableLive,
+            coldShutdownPreview = coldShutdown
         )
     }
 
@@ -224,10 +253,31 @@ class DashboardViewModel(
             completedSessionCount = completedSessions,
             savedBenchmarkCount = savedBenchmarksCount
         )
+        val liveReading = base.reading
+        val dailyBudget = if (liveReading != null) {
+            val nowTime = LocalTime.now()
+            val blendedSotBurn = sot?.takeIf { it.totalDurationMs >= 15L * 60_000L && it.usedPercent >= 2 }
+                ?.let { it.usedPercent.toDouble() / (it.totalDurationMs / 3_600_000.0) }
+                ?.takeIf { it.isFinite() && it >= 0.3 }
+            val observedBurn = blendedSotBurn
+                ?: sot?.avgScreenOnDrainPctPerHour?.takeIf { it.isFinite() && it >= 0.3 }
+                ?: base.liveRatePercentPerHour?.takeIf { it < -0.2 }?.let { abs(it) }
+            DailyBudgetTracker.compute(
+                currentLevelPercent = liveReading.levelPercent,
+                isPluggedOrCharging = liveReading.plugType != com.voltlog.battery.data.model.PlugType.NONE,
+                designCapacityMah = base.settings.designCapacityMah,
+                currentMinuteOfDay = nowTime.hour * 60 + nowTime.minute,
+                targetBedtimeHour = base.settings.dailyBudgetTargetHour,
+                observedBurnPctPerHour = observedBurn
+            )
+        } else {
+            null
+        }
         base.copy(
             sinceLastCharge = sot,
             savedBenchmarks = benchmarks,
-            showReviewPrompt = showReview
+            showReviewPrompt = showReview,
+            dailyBudget = dailyBudget
         )
     }.stateIn(
         scope = viewModelScope,

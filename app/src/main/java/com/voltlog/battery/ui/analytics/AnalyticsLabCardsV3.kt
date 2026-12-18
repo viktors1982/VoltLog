@@ -99,7 +99,8 @@ import kotlin.math.roundToInt
 fun OptimizationActionPlanCard(
     plan: BatteryOptimizationPlan,
     temperatureUnit: TemperatureUnit,
-    onOpenSmartPlanner: () -> Unit = {}
+    onOpenSmartPlanner: () -> Unit = {},
+    onOpenSafetyTab: () -> Unit = {}
 ) {
     val semantic = LocalVoltLogColors.current
     val context = LocalContext.current
@@ -188,7 +189,8 @@ fun OptimizationActionPlanCard(
                     rec = rec,
                     temperatureUnit = temperatureUnit,
                     context = context,
-                    onOpenSmartPlanner = onOpenSmartPlanner
+                    onOpenSmartPlanner = onOpenSmartPlanner,
+                    onOpenSafetyTab = onOpenSafetyTab
                 )
                 if (idx < plan.recommendations.take(5).lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
@@ -203,7 +205,8 @@ private fun RecommendationRow(
     rec: OptimizationRecommendation,
     temperatureUnit: TemperatureUnit,
     context: Context,
-    onOpenSmartPlanner: () -> Unit
+    onOpenSmartPlanner: () -> Unit,
+    onOpenSafetyTab: () -> Unit
 ) {
     val semantic = LocalVoltLogColors.current
     val impactColor = when {
@@ -274,6 +277,26 @@ private fun RecommendationRow(
                 pluralStringResource(R.plurals.opt_rec_fuel_gauge_desc, jumps, jumps)
         }
 
+        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER ->
+            stringResource(R.string.opt_rec_unstable_charger_title) to
+                stringResource(
+                    R.string.opt_rec_unstable_charger_desc,
+                    rec.primaryMetric ?: 0.0,
+                    (rec.secondaryMetric ?: 0.0).roundToInt()
+                )
+
+        OptimizationRecommendationType.AVOID_DEEP_VOLTAGE_DISCHARGE ->
+            stringResource(R.string.opt_rec_copper_title) to
+                stringResource(R.string.opt_rec_copper_desc, (rec.primaryMetric ?: 3400.0).roundToInt())
+
+        OptimizationRecommendationType.CHECK_SELF_DISCHARGE_SAFETY ->
+            stringResource(R.string.opt_rec_micro_short_title) to
+                stringResource(R.string.opt_rec_micro_short_desc, rec.primaryMetric ?: 1.8)
+
+        OptimizationRecommendationType.CHECK_THERMAL_TRAP ->
+            stringResource(R.string.opt_rec_thermal_trap_title) to
+                stringResource(R.string.opt_rec_thermal_trap_desc, (rec.primaryMetric ?: 0.0).roundToInt())
+
         OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
             stringResource(R.string.opt_rec_excellent_title) to
                 stringResource(R.string.opt_rec_excellent_desc)
@@ -306,6 +329,7 @@ private fun RecommendationRow(
             OptimizationActionTarget.APP_STANDBY -> R.string.opt_action_open_battery
             OptimizationActionTarget.NETWORK_SETTINGS -> R.string.opt_action_open_network
             OptimizationActionTarget.CALCULATOR_LAB -> R.string.opt_action_open_planner
+            OptimizationActionTarget.SAFETY_TAB -> R.string.opt_action_open_safety
             else -> null
         }
         if (actionLabelRes != null) {
@@ -316,6 +340,7 @@ private fun RecommendationRow(
                             OptimizationActionTarget.DISPLAY_SETTINGS -> OemBatteryGuide.openDisplaySettings(context)
                             OptimizationActionTarget.NETWORK_SETTINGS -> OemBatteryGuide.openNetworkSettings(context)
                             OptimizationActionTarget.CALCULATOR_LAB -> onOpenSmartPlanner()
+                            OptimizationActionTarget.SAFETY_TAB -> onOpenSafetyTab()
                             else -> OemBatteryGuide.openBatterySaverSettings(context)
                         }
                     }

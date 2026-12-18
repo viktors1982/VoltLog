@@ -17,7 +17,10 @@ enum class BatteryAlertType {
     SLOW_CHARGER_DETECTED,  // AC plugged < 75% SoC, sustained < 5W (faulty cable / weak brick)
     LITHIUM_PLATING_RISK,   // High charging C-rate in cool temperature (< 12 °C)
     TRICKLE_SOAK_WARNING,   // Plugged at >= 98% / FULL_PLUGGED for >= 45 minutes
-    RAPID_HEATING           // Temperature rose >= 3.0 °C within 3 minutes while >= 37 °C
+    RAPID_HEATING,          // Temperature rose >= 3.0 °C within 3 minutes while >= 37 °C
+    UNSTABLE_CHARGER_SAFETY,// Over-voltage (>= 4550mV) or severe CC current oscillation/ripple
+    USB_DATA_PORT_SECURITY, // Plugged into data-capable USB port (juice-jacking / ChoiCeJacking guard)
+    DEEP_DISCHARGE_VOLTAGE_GUARD // Unplugged voltage <= 3400mV (copper dissolution danger floor)
 }
 
 data class AlertThresholds(
@@ -38,6 +41,9 @@ data class AlertThresholds(
     val lithiumPlatingAlertEnabled: Boolean = false,
     val trickleSoakAlertEnabled: Boolean = false,
     val rapidHeatingAlertEnabled: Boolean = false,
+    val unstableChargerAlertEnabled: Boolean = false,
+    val usbSecurityAlertEnabled: Boolean = false,
+    val deepDischargeAlertEnabled: Boolean = false,
     val designCapacityMah: Int = 5000
 )
 
@@ -83,6 +89,11 @@ class BatteryAlertEngine(
     private var rapidHeatingTriggered = false
     private val recentTempWindow = ArrayDeque<Pair<Long, Double>>()
 
+    private var unstableChargerTriggered = false
+    private val recentCcCurrents = ArrayDeque<Double>()
+    private var usbSecurityTriggered = false
+    private var deepDischargeTriggered = false
+
     private val lastFiredElapsedMs = mutableMapOf<BatteryAlertType, Long>()
 
     fun evaluate(
@@ -122,6 +133,9 @@ class BatteryAlertEngine(
         evaluateLithiumPlating(reading, thresholds, clockMs, alerts)
         evaluateTrickleSoak(reading, thresholds, clockMs, alerts)
         evaluateRapidHeating(reading, thresholds, clockMs, alerts)
+        evaluateUnstableCharger(reading, thresholds, clockMs, alerts)
+        evaluateUsbDataPortSecurity(reading, thresholds, clockMs, alerts)
+        evaluateDeepDischargeVoltage(reading, thresholds, clockMs, alerts)
 
         val notifiable = if (!thresholds.quietHoursEnabled) {
             alerts
@@ -139,7 +153,9 @@ class BatteryAlertEngine(
                         (event.type == BatteryAlertType.HIGH_TEMPERATURE ||
                             event.type == BatteryAlertType.COLD_CHARGING ||
                             event.type == BatteryAlertType.LITHIUM_PLATING_RISK ||
-                            event.type == BatteryAlertType.RAPID_HEATING)
+                            event.type == BatteryAlertType.RAPID_HEATING ||
+                            event.type == BatteryAlertType.UNSTABLE_CHARGER_SAFETY ||
+                            event.type == BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD)
                 }
             }
         }
@@ -166,6 +182,10 @@ class BatteryAlertEngine(
         trickleSoakTriggered = false
         rapidHeatingTriggered = false
         recentTempWindow.clear()
+        unstableChargerTriggered = false
+        recentCcCurrents.clear()
+        usbSecurityTriggered = false
+        deepDischargeTriggered = false
         lastFiredElapsedMs.clear()
     }
 
@@ -560,6 +580,117 @@ class BatteryAlertEngine(
         }
     }
 
+    private fun evaluateUnstableCharger(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.unstableChargerAlertEnabled) {
+            unstableChargerTriggered = false
+            recentCcCurrents.clear()
+            return
+        }
+        val isCharging = reading.plugType != PlugType.NONE && reading.mode == SessionMode.CHARGING
+        if (!isCharging) {
+            unstableChargerTriggered = false
+            recentCcCurrents.clear()
+            return
+        }
+
+        val isOverVoltage = reading.voltageMv >= ChargerSafetyAnalyzer.OVER_VOLTAGE_MV ||
+            reading.health == com.voltlog.battery.data.model.BatteryHealthState.OVER_VOLTAGE
+
+        var ripplePct = 0.0
+        val ma = reading.currentNowMa?.takeIf { it.isFinite() && it >= 300.0 }
+        if (ma != null && reading.levelPercent <= 78 && reading.temperatureC < 39.0) {
+            recentCcCurrents.addLast(ma)
+            while (recentCcCurrents.size > 6) recentCcCurrents.removeFirst()
+            ripplePct = ChargerSafetyAnalyzer.computeCurrentRippleCvPercent(recentCcCurrents.toList()) ?: 0.0
+        }
+
+        val isSevereRipple = recentCcCurrents.size >= 5 && ripplePct >= UNSTABLE_CHARGER_RIPPLE_PCT
+        if (!isOverVoltage && ripplePct < 20.0) {
+            unstableChargerTriggered = false
+        }
+
+        if (!unstableChargerTriggered &&
+            (isOverVoltage || isSevereRipple) &&
+            isCooldownElapsed(BatteryAlertType.UNSTABLE_CHARGER_SAFETY, clockMs)
+        ) {
+            unstableChargerTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.UNSTABLE_CHARGER_SAFETY] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.UNSTABLE_CHARGER_SAFETY,
+                    reading = reading,
+                    thresholdValue = if (isOverVoltage) reading.voltageMv else kotlin.math.round(ripplePct).toInt()
+                )
+            )
+        }
+    }
+
+    private fun evaluateUsbDataPortSecurity(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.usbSecurityAlertEnabled) {
+            usbSecurityTriggered = false
+            return
+        }
+        val status = UsbSecurityGuard.evaluateLive(reading)
+        if (status.level == UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY) {
+            usbSecurityTriggered = false
+            return
+        }
+        if (!usbSecurityTriggered && isCooldownElapsed(BatteryAlertType.USB_DATA_PORT_SECURITY, clockMs)) {
+            usbSecurityTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.USB_DATA_PORT_SECURITY] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.USB_DATA_PORT_SECURITY,
+                    reading = reading,
+                    thresholdValue = if (status.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT) 2 else 1
+                )
+            )
+        }
+    }
+
+    private fun evaluateDeepDischargeVoltage(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.deepDischargeAlertEnabled) {
+            deepDischargeTriggered = false
+            return
+        }
+        val isUnplugged = reading.plugType == PlugType.NONE
+        if (!isUnplugged || (reading.voltageMv >= DEEP_DISCHARGE_RESET_MV && reading.levelPercent >= 12)) {
+            deepDischargeTriggered = false
+            return
+        }
+        val isVoltageFloor = reading.voltageMv in 2_400..CopperDissolutionGuard.ALERT_VOLTAGE_FLOOR_MV
+        val isCriticalLow = reading.levelPercent <= 5 && reading.voltageMv in 2_400..CopperDissolutionGuard.CAUTION_VOLTAGE_MV
+        if (!deepDischargeTriggered &&
+            (isVoltageFloor || isCriticalLow) &&
+            isCooldownElapsed(BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD, clockMs)
+        ) {
+            deepDischargeTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD,
+                    reading = reading,
+                    thresholdValue = reading.voltageMv
+                )
+            )
+        }
+    }
+
     private fun isCooldownElapsed(type: BatteryAlertType, nowElapsedMs: Long): Boolean {
         val lastMs = lastFiredElapsedMs[type] ?: return true
         if (nowElapsedMs < lastMs) return true // Monotonic clock reset across reboot
@@ -589,6 +720,8 @@ class BatteryAlertEngine(
         const val RAPID_HEAT_MIN_TEMP_C = 37.0
         const val RAPID_HEAT_RESET_TEMP_C = 34.0
         const val RAPID_HEAT_DELTA_C = 3.0
+        const val UNSTABLE_CHARGER_RIPPLE_PCT = 38.0
+        const val DEEP_DISCHARGE_RESET_MV = 3_550
 
         /**
          * Returns true if [hourOfDay] (0..23) falls inside [startHour, endHour).

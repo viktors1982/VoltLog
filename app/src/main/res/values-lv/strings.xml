@@ -885,4 +885,258 @@
     <string name="action_share_diagnostic_report">Dalīties ar pilno atskaiti</string>
     <string name="export_diagnostic_report">Dalīties ar pilno baterijas diagnostikas atskaiti (.md)</string>
     <string name="diagnostic_report_subject">VoltLog baterijas diagnostikas atskaite</string>
+    <string name="about_check_updates_loghub">Pārbaudīt atjauninājumus ar LogHub</string>
+
+    <!-- v4.0: Drošības vairogs, USB kiberdrošība, elektroķīmijas analīzes un pro optimizācija (18 funkcijas) -->
+    <string name="analytics_cat_safety">Drošība</string>
+    <string name="opt_action_open_safety">Atvērt Drošības vairogu</string>
+    <string name="calc_tab_optimize">Optimizēt</string>
+
+    <!-- #1: Kompozītais UL 2054 / IEC 62133 baterijas drošības vairogs -->
+    <string name="safety_shield_title">Baterijas drošības vairogs (UL / IEC)</string>
+    <string name="safety_shield_checks_passed">Izietas %1$d no %2$d drošības pārbaudēm</string>
+    <string name="safety_shield_all_clear">Visas elektriskās, termālās, pašizlādes un USB porta drošības pārbaudes ir kārtībā.</string>
+    <string name="safety_level_safe">Drošs</string>
+    <string name="safety_level_advisory">Pievērs uzmanību</string>
+    <string name="safety_level_elevated">Paaugstināts risks</string>
+    <string name="safety_level_critical">Kritisks</string>
+    <string name="safety_flag_hal_fault">HAL veselības kļūda</string>
+    <string name="safety_flag_thermal_runaway">Termālais lēciens</string>
+    <string name="safety_flag_micro_short">Pašizlāde</string>
+    <string name="safety_flag_unstable_charger">Nestabils lādētājs</string>
+    <string name="safety_flag_usb_port">USB resursdators / HID</string>
+    <string name="safety_flag_copper_dissolution">Zema sprieguma izlāde</string>
+    <string name="safety_flag_thermal_trap">Siltuma slazds</string>
+    <string name="safety_flag_swelling">Uzbriešanas risks</string>
+
+    <!-- #2: Iekšējā mikro-īssavienojuma (ISC) un pašizlādes detektors -->
+    <string name="micro_short_title">Mikro-īssavienojuma un pašizlādes sargs</string>
+    <string name="micro_short_normal">Normāli</string>
+    <string name="micro_short_watch">Novērot</string>
+    <string name="micro_short_suspected">Aizdomas par ISC</string>
+    <string name="micro_short_insufficient_hint" formatted="false">Nepieciešama vismaz viena pabeigta ≥2h dīkstāves sesija ar ≥85% CPU dziļo miegu, lai atdalītu ķīmisko pašizlādi no aplikāciju modināšanām.</string>
+    <string name="micro_short_median_drain">Dziļā miega mediānas zudums</string>
+    <string name="micro_short_median_current">Dziļā miega strāva</string>
+    <string name="micro_short_voltage_decay">Miera sprieguma kritums</string>
+    <string name="micro_short_sessions_split">Dziļais miegs pret modināšanām</string>
+    <string name="micro_short_sessions_split_val">%1$d tīrs miegs / %2$d modināšanas</string>
+    <string name="micro_short_footnote" formatted="false">Novērtē dīkstāves zudumus tikai pie CPU dziļā miega ≥85%, lai programmatūras fona darbība netiktu jaukta ar šūnas pašizlādi.</string>
+
+    <!-- #3: Nekvalitatīva lādētāja un USB-C kabeļa drošības sargs -->
+    <string name="charger_safety_title">Lādētāja un USB-C kabeļa drošība</string>
+    <string name="charger_safety_grade_badge">Atzīme %1$s • %2$d/100</string>
+    <string name="charger_safety_empty_hint">Pieslēdz lādētāju, lai pārbaudītu CC strāvas pulsāciju, pārspriegumu, sprieguma kritumus un atkārtotas atvienošanās cilpas.</string>
+    <string name="charger_safety_ripple">CC strāvas pulsācija (CV)</string>
+    <string name="charger_safety_overvoltage" formatted="false">Pārsprieguma gadījumi (≥4,55 V)</string>
+    <string name="charger_safety_brownouts">Sprieguma kritumi uzlādē</string>
+    <string name="charger_safety_disconnect_loops">Atvienošanās cilpas</string>
+    <string name="charger_safety_footnote">Liela strāvas svārstība vai bieža atvienošanās liecina par bojātiem USB-C kontaktiem, plānu kabeli vai nestabilu barošanas bloku.</string>
+
+    <!-- #4: Publiskā USB porta "Juice-Jacking" un ChoiCeJacking drošības sargs -->
+    <string name="usb_sec_title">USB porta un Juice-Jacking sargs</string>
+    <string name="usb_sec_status_safe">Drošs (AC / atvienots)</string>
+    <string name="usb_sec_status_caution">USB datu ports</string>
+    <string name="usb_sec_status_alert">Aktīvs USB / HID!</string>
+    <string name="usb_sec_usb_sessions">USB porta pret drošo AC/Qi</string>
+    <string name="usb_sec_sessions_val">%1$d USB / %2$d AC·Qi</string>
+    <string name="usb_sec_active_peripherals">Atklātas USB / ārējās HID ierīces</string>
+    <string name="usb_sec_peripherals_val">%1$d USB • %2$d HID</string>
+    <string name="usb_sec_footnote">Publiskie USB uzlādes porti atstāj aktīvas D+/D- datu līnijas (ChoiCeJacking / BadUSB). Izmanto savu AC adapteri vai fizisku USB datu bloķētāju.</string>
+
+    <!-- #5: Dziļās izlādes vara šķīšanas sargs -->
+    <string name="copper_guard_title">Vara šķīšanas sargs (dziļā izlāde)</string>
+    <string name="copper_risk_none">Aizsargāts</string>
+    <string name="copper_risk_low">Zems</string>
+    <string name="copper_risk_moderate">Vidējs</string>
+    <string name="copper_risk_high">Augsts risks</string>
+    <string name="copper_lowest_voltage">Zemākais fiksētais spriegums</string>
+    <string name="copper_below_350v" formatted="false">Laiks ≤3,50 V / ≤3,35 V</string>
+    <string name="copper_deep_sessions">Dziļās izlādes sesijas</string>
+    <string name="copper_guard_footnote">Izlādējot Li-ion šūnu zem ~3,40 V, anoda vara folija sāk šķīst un vēlāk var veidot iekšējos īssavienojuma dendrītus.</string>
+
+    <!-- #6: Siltuma slazda un atdzišanas ātruma diagnostika -->
+    <string name="thermal_trap_title">Siltuma slazds un atdzišanas ātrums</string>
+    <string name="thermal_trap_no_heat">Vēss / bez karstuma</string>
+    <string name="thermal_trap_good">Laba atdzišana</string>
+    <string name="thermal_trap_slow">Lēna atdzišana</string>
+    <string name="thermal_trap_external">Ārējs siltuma slazds</string>
+    <string name="thermal_trap_joule_heat">Novērt. Džoula pašsasilšana (pīķī)</string>
+    <string name="thermal_trap_external_min">Karstums zemā slodzē</string>
+    <string name="thermal_trap_cooling_rate">Atdzišanas ātrums pēc slodzes</string>
+    <string name="thermal_trap_footnote">Atdala I²R elektrisko sasilšanu no ārēja/izolēta siltuma (spilvens, sega, saule, biezs maciņš), mērot atdzišanas ātrumu.</string>
+
+    <!-- #7a: Interaktīvs baterijas uzbriešanas tests un ārkārtas protokols -->
+    <string name="swelling_title">Uzbriešanas pašpārbaude un protokols</string>
+    <string name="swelling_risk_none">Bez pazīmēm</string>
+    <string name="swelling_risk_monitor">Novērot</string>
+    <string name="swelling_risk_high">Pārbaudīt drīz</string>
+    <string name="swelling_risk_critical">PĀRTRAUKT LIETOŠANU</string>
+    <string name="swelling_telemetry_precursors">Telemetrijas priekšvēstneši: %1$d</string>
+    <string name="swelling_check_lift">Ekrāns vai aizmugurējais stikls atdalās / ceļas</string>
+    <string name="swelling_check_wobble">Telefons šūpojas, noliekot uz līdzena galda</string>
+    <string name="swelling_check_odor">Saldena, augļu vai asa ķīmiska šķīdinātāja smaka</string>
+    <string name="swelling_check_hiss">Klusa šņākšana, sprakšķēšana vai tikšķēšana</string>
+    <string name="swelling_check_idle_hot">Telefons ir karsts pat dīkstāvē bez lādētāja</string>
+    <string name="swelling_emergency_protocol">ĀRKĀRTAS RĪCĪBA: Nekavējoties atvieno un izslēdz ierīci. NEDUR, nespied, nelādē un nemet sadzīves atkritumos. Novieto uz nedegošas virsmas tālāk no gultas veļas un nogādā servisā / e-atkritumos.</string>
+
+    <!-- #7b: Bezsaistes privātuma un datubāzes integritātes audits -->
+    <string name="privacy_audit_title">Privātuma un datu integritātes audits</string>
+    <string name="privacy_audit_internet">INTERNET atļauja</string>
+    <string name="privacy_audit_cloud_backup">Mākoņa dublēšana</string>
+    <string name="privacy_audit_sqlite">SQLite PRAGMA quick_check</string>
+    <string name="audit_verified_offline" formatted="false">NAV (100% bezsaistē)</string>
+    <string name="audit_local_only">Izslēgta (tikai lokāli)</string>
+    <string name="audit_warning">Nepieciešama pārbaude</string>
+    <string name="privacy_audit_sha256_note">Markdown diagnostikas atskaites ietver SHA-256 kontrolsummu pret viltošanu un atbalsta ierīces modeļa slēpšanu Iestatījumos.</string>
+
+    <!-- #8: Diferenciālā sprieguma analīze (dV/dQ DVA) -->
+    <string name="dvdq_title">dV/dQ diferenciālais spriegums (DVA)</string>
+    <string name="dvdq_mode_healthy">Līdzsvarots / vesels</string>
+    <string name="dvdq_mode_lli">LLI (dominē SEI)</string>
+    <string name="dvdq_mode_lam">LAM (aktīvais materiāls)</string>
+    <string name="dvdq_mode_mixed">Jaukta LLI + LAM</string>
+    <string name="dvdq_primary_peak">Galvenais fāzes pīķis</string>
+    <string name="dvdq_peak_val">%1$d%% SoC • %2$.1f mV/100mAh</string>
+    <string name="dvdq_insufficient_hint">Ieraksti mierīgu uzlādes sesiju ar kulona skaitītāju, lai noteiktu elektrodu fāžu pārejas dV/dQ pīķus.</string>
+    <string name="dvdq_footnote">Apvieno IR-kompensētos dV/dQ pīķus ar SEI un pretestības rādītājiem, lai atšķirtu litija zudumu (LLI) no aktīvā materiāla nolietojuma (LAM).</string>
+
+    <!-- #9: Temperatūrkompensētā iekšējā pretestība (25°C) -->
+    <string name="ri25_title" formatted="false">Temp. kompensētā Rᵢ (25°C)</string>
+    <string name="ri_trend_stable">Stabila</string>
+    <string name="ri_trend_rising">Pieaug</string>
+    <string name="ri_trend_accelerating">Paātrinās</string>
+    <string name="ri25_normalized" formatted="false">Normalizētā Rᵢ pie 25°C</string>
+    <string name="ri25_raw_vs_temp">Neapstrādātā pie vid. temp.</string>
+    <string name="ri25_growth_trend">Pretestības tendence (agrāk→nesen)</string>
+    <string name="ri25_insufficient_hint">Nepieciešamas ≥3 strāvas maiņas (≥350 mA), lai normalizētu iekšējo pretestību uz 25°C ar Arrēniusa korekciju.</string>
+    <string name="ri25_footnote">Novērš laikapstākļu ietekmi, lai aukstas dienas pretestības pieaugums netiktu sajaukts ar pastāvīgu šūnas nolietojumu.</string>
+
+    <!-- #10: OCV histerēze un relaksācija -->
+    <string name="hyst_title">OCV histerēze un relaksācija</string>
+    <string name="hyst_low">Zema polarizācija</string>
+    <string name="hyst_normal">Normāla</string>
+    <string name="hyst_elevated">Paaugstināta</string>
+    <string name="hyst_mean_gap">Uzlādes pret izlādes OCV starpība</string>
+    <string name="hyst_relaxation_drop">Pēcuzlādes relaksācijas kritums</string>
+    <string name="hyst_insufficient_hint" formatted="false">Ieraksti gan uzlādi, gan izlādi vienādos 20–80% SoC intervālos, lai aprēķinātu OCV histerēzi un sprieguma relaksāciju.</string>
+    <string name="hyst_footnote">Lielāka uzlādes–izlādes OCV histerēze un dziļš pēcuzlādes sprieguma kritums liecina par pieaugošu difūzijas polarizāciju.</string>
+
+    <!-- #11: Aukstuma izslēgšanās rezerve un Poikerta ietilpība -->
+    <string name="peukert_title">Izslēgšanās rezerve un Poikerta ietilpība</string>
+    <string name="shutdown_risk_safe">Droša rezerve</string>
+    <string name="shutdown_risk_caution">Maza rezerve</string>
+    <string name="shutdown_risk_high">Izslēgšanās risks</string>
+    <string name="peukert_shutdown_margin">2,5 A pīķa rezerve (&gt;3,30 V)</string>
+    <string name="peukert_cold_zero_risk">Risks aukstumā (%1$s)</string>
+    <string name="peukert_effective_cap">Poikerta efektīvā ietilpība</string>
+    <string name="peukert_footnote">Prognozē pēkšņu izslēgšanos aukstumā/slodzē pēc V − I·Rᵢ(T) un aprēķina reāli pieejamo ietilpību pēc Poikerta likuma.</string>
+
+    <!-- #12: Nedēļa pret iepriekšējo nedēļu -->
+    <string name="wow_title">Šī nedēļa pret iepriekšējo</string>
+    <string name="wow_improving">Uzlabojas</string>
+    <string name="wow_stable">Stabili</string>
+    <string name="wow_regressing">Pasliktinās</string>
+    <string name="wow_insufficient_hint">Turpini uzskaiti 8+ dienas, lai salīdzinātu šīs nedēļas patēriņu, dīkstāvi un temperatūru ar iepriekšējām 7 dienām.</string>
+    <string name="wow_active_drain">Aktīvais patēriņš</string>
+    <string name="wow_idle_drain">Dīkstāves patēriņš</string>
+    <string name="wow_avg_temp">Vidējā temperatūra</string>
+    <string name="wow_wear_cycles">7 dienu ķīmiskā nolietojuma cikli</string>
+
+    <!-- #13: Anomālo sesiju auditors -->
+    <string name="anomaly_title">Anomālo sesiju auditors</string>
+    <plurals name="anomaly_count">
+        <item quantity="zero">%1$d anomālijas</item>
+        <item quantity="one">%1$d anomālija</item>
+        <item quantity="other">%1$d anomālijas</item>
+    </plurals>
+    <string name="anomaly_none_badge">Viss normā</string>
+    <string name="anomaly_clean_hint">Nav konstatētas statistiski anomālas patēriņa vai pārkaršanas sesijas pret tavu personīgo normu.</string>
+    <string name="anomaly_kind_active">Straujš aktīvais patēriņš</string>
+    <string name="anomaly_kind_idle">Parazītiska dīkstāve</string>
+    <string name="anomaly_kind_thermal">Karstuma lēciena sesija</string>
+
+    <!-- #14: Dienas enerģijas budžets līdz gulētiešanai -->
+    <string name="daily_budget_title">Dienas enerģijas budžets (→ %1$02d:00)</string>
+    <string name="budget_status_charging">Lādējas</string>
+    <string name="budget_status_on_track">Pēc plāna</string>
+    <string name="budget_status_tight">Uz robežas</string>
+    <string name="budget_status_over">Pārsniegts</string>
+    <string name="daily_budget_safe_pace">Drošais stundas temps</string>
+    <string name="daily_budget_projected">Prognozētais līmenis %1$02d:00</string>
+    <string name="daily_budget_trim_hint">Samazini patēriņu par ~%1$.1f %%/h vai ieslēdz taupīšanas režīmu, lai saglabātu ≥%2$d%% rezervi.</string>
+    <string name="setting_daily_budget_bedtime">Dienas budžeta mērķa laiks (vakars)</string>
+
+    <!-- #15: Adaptīvais uzlādes limits un dzesēšanas pauze -->
+    <string name="adaptive_cap_title">Adaptīvais dienas uzlādes limits</string>
+    <string name="adaptive_cap_wear_saved" formatted="false">Nolietojuma samazinājums pret 100%</string>
+    <string name="adaptive_cap_daily_usage">7 dienu ikdienas patēriņš</string>
+    <string name="adaptive_cap_cooling_break">Karsta uzlāde (%2$s): iepauzē ~%1$d min vai noņem maciņu, lai atdzesētu un uz pusi mazinātu SEI nolietojumu.</string>
+    <string name="adaptive_cap_footnote">Balstoties uz tavu patēriņu, limits pie %1$d%% saglabā drošu rezervi un būtiski mazina katoda sprieguma stresu.</string>
+
+    <!-- #16: Sesijas izslēgšana no veselības aprēķina -->
+    <string name="session_exclude_health_title">Izslēgt no baterijas veselības</string>
+    <string name="session_exclude_health_desc">Neņemt vērā šo uzlādes sesiju ietilpības aprēķinā (noderīgi pārtrauktām vai kļūdainām sesijām).</string>
+    <plurals name="health_excluded_sessions_note">
+        <item quantity="zero">%1$d uzlādes sesijas manuāli izslēgtas</item>
+        <item quantity="one">%1$d uzlādes sesija manuāli izslēgta</item>
+        <item quantity="other">%1$d uzlādes sesijas manuāli izslēgtas</item>
+    </plurals>
+
+    <!-- #17: Interaktīvais enerģijas taupīšanas optimizētājs -->
+    <string name="opt_sim_subtitle">Ieslēdz optimizācijas sviras, lai aprēķinātu papildu ekrāna laiku (SoT) un gada ciklu ietaupījumu:</string>
+    <string name="opt_sim_60hz">60 Hz atsvaidze</string>
+    <string name="opt_sim_brightness" formatted="false">-30% spilgtums</string>
+    <string name="opt_sim_4g">4G / LTE pret 5G</string>
+    <string name="opt_sim_oled">OLED melnā tēma</string>
+    <string name="opt_sim_battery_saver">Taupīšanas režīms</string>
+    <string name="opt_sim_wakelocks">Nakts modināšanas</string>
+    <string name="opt_sim_projected_sot" formatted="false">Prognozētais SoT (80% cikls)</string>
+    <string name="opt_sim_drain_reduction">Aktīvā patēriņa samazinājums</string>
+    <string name="opt_sim_daily_mah_saved">Novērtētais dienas ietaupījums</string>
+    <string name="opt_sim_annual_cycles_saved">Gadā ietaupītie cikli</string>
+
+    <!-- #18: Tīkla-baterijas uzlādes efektivitāte un CO2 -->
+    <string name="charge_eff_title">Uzlādes efektivitāte un CO₂ pēda</string>
+    <string name="charge_eff_empty_hint">Pabeidz uzlādes sesijas, lai redzētu rozetes zudumus, siltuma zudumus un gada CO₂ nospiedumu.</string>
+    <string name="charge_eff_wall_vs_cell">Rozetes ieeja → šūnā saglabāts</string>
+    <string name="charge_eff_wasted_heat">Pārveidošanas siltuma zudumi</string>
+    <string name="charge_eff_annual_co2">Prognozētais gada CO₂</string>
+    <string name="charge_eff_wired_savings">Pārejot no bezvadu uz vadu USB-PD, gadā ietaupītu ~%1$.1f kWh (%2$s).</string>
+
+    <!-- v4.0 Reāllaika drošības baneris, brīdinājumi un iestatījumi -->
+    <string name="live_safety_usb_caution_title">Atklāts USB datu ports</string>
+    <string name="live_safety_usb_caution_body">Uzlāde notiek caur USB datu portu. Publiskā vietā izmanto savu AC adapteri vai USB datu bloķētāju.</string>
+    <string name="live_safety_usb_host_title">Aktīvs USB resursdators / ārējais HID!</string>
+    <string name="live_safety_usb_host_body">Uzlādes laikā konstatēts %1$d USB resursdators/ierīce un %2$d ārējs HID. Publiskā vietā nekavējoties atvieno!</string>
+    <string name="live_safety_unstable_charger_title">Nestabils lādētājs vai sprieguma anomālija!</string>
+    <string name="live_safety_unstable_charger_body">Uzlādē konstatētas stipras strāvas svārstības vai pārspriegums. Pārbaudi vai nomaini kabeli un lādētāju.</string>
+    <string name="live_safety_shutdown_title">Zema sprieguma izslēgšanās risks</string>
+    <string name="live_safety_shutdown_body">Prognozētā 2,5 A pīķa rezerve ir tikai %1$d mV virs 3,30 V sliekšņa. Drīz pieslēdz lādētāju vai sasildi telefonu.</string>
+
+    <string name="setting_unstable_charger_alert">Nestabila lādētāja un kabeļa sargs</string>
+    <string name="setting_unstable_charger_desc" formatted="false">Brīdināt par pārspriegumu uzlādē (≥4,55 V) vai stiprām CC strāvas svārstībām</string>
+    <string name="setting_usb_security_alert">USB datu porta drošības sargs</string>
+    <string name="setting_usb_security_desc">Brīdināt pieslēdzoties USB datu portam vai ja parādās ārējs HID / USB resursdators</string>
+    <string name="setting_deep_discharge_alert">Dziļās izlādes sprieguma sargs (≤3,40 V)</string>
+    <string name="setting_deep_discharge_desc">Aizsargā pret anoda vara šķīšanu, kad spriegums nokrītas līdz ≤3,40 V</string>
+    <string name="setting_redact_device_reports">Slēpt ierīces modeli dalītajās atskaitēs</string>
+    <string name="setting_redact_device_reports_desc">Neiekļaut ražotāju un telefona modeli Markdown diagnostikas atskaitē</string>
+
+    <string name="alert_unstable_charger_title">Konstatēts nestabils lādētājs vai kabelis</string>
+    <string name="alert_unstable_charger_body">Neparastas strāvas svārstības vai augsts spriegums (%1$s) uzlādes laikā. Pārbaudi USB-C kabeli un lādētāju.</string>
+    <string name="alert_usb_security_title">Uzlāde caur USB datu portu</string>
+    <string name="alert_usb_security_body">Pārliecinies, ka šis dators/ports ir uzticams. Publiskos USB portos lieto datu bloķētāju.</string>
+    <string name="alert_usb_security_host_title">Aktīvs USB resursdators / HID uzlādē!</string>
+    <string name="alert_usb_security_host_body">Uzlādes laikā konstatēts aktīvs USB resursdators vai ārēja HID ierīce. Ja ports nav uzticams, atvieno tūlīt.</string>
+    <string name="alert_deep_discharge_title">Zems šūnas spriegums (%1$s) — pieslēdz lādētāju</string>
+    <string name="alert_deep_discharge_body">Baterija pie %1$d%% sasniedza dziļās izlādes slieksni. Uzlādē drīz, lai novērstu vara šķīšanu.</string>
+
+    <string name="opt_rec_unstable_charger_title">Pārbaudi nestabilu lādētāju vai USB-C kabeli</string>
+    <string name="opt_rec_unstable_charger_desc">Konstatēta %1$.0f%% strāvas pulsācija un %2$d atvienošanās cilpas. Izmēģini citu kabeli.</string>
+    <string name="opt_rec_copper_title">Izvairies no zema sprieguma dziļās izlādes</string>
+    <string name="opt_rec_copper_desc">Šūna sasniedza %1$d mV. Uzlāde virs 15–20%% pasargā anodu no vara šķīšanas.</string>
+    <string name="opt_rec_micro_short_title">Pārbaudi neparastu pašizlādi dziļajā miegā</string>
+    <string name="opt_rec_micro_short_desc">Mediānas zudums %1$.2f%%/h pie ≥85%% CPU dziļā miega. Atver Drošības vairogu pārbaudei.</string>
+    <string name="opt_rec_thermal_trap_title">Izvairies no izolētiem siltuma slazdiem</string>
+    <string name="opt_rec_thermal_trap_desc">Fiksētas %1$d min karstuma zemā slodzē. Lādē uz cietas, ventilētas virsmas.</string>
 </resources>

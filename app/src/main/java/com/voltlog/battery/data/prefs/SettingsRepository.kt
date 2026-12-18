@@ -77,7 +77,12 @@ data class VoltLogSettings(
     val lithiumPlatingAlertEnabled: Boolean = false,
     val trickleSoakAlertEnabled: Boolean = false,
     val rapidHeatingAlertEnabled: Boolean = false,
-    val automationBroadcastsEnabled: Boolean = false
+    val automationBroadcastsEnabled: Boolean = false,
+    val unstableChargerAlertEnabled: Boolean = false,
+    val usbSecurityAlertEnabled: Boolean = false,
+    val deepDischargeAlertEnabled: Boolean = true,
+    val dailyBudgetTargetHour: Int = 23,
+    val redactDeviceInReports: Boolean = false
 ) {
     val electricityPricePerKwh: Double
         get() = electricityPriceCentsPerKwh / 100.0
@@ -100,6 +105,9 @@ data class VoltLogSettings(
         lithiumPlatingAlertEnabled = lithiumPlatingAlertEnabled,
         trickleSoakAlertEnabled = trickleSoakAlertEnabled,
         rapidHeatingAlertEnabled = rapidHeatingAlertEnabled,
+        unstableChargerAlertEnabled = unstableChargerAlertEnabled,
+        usbSecurityAlertEnabled = usbSecurityAlertEnabled,
+        deepDischargeAlertEnabled = deepDischargeAlertEnabled,
         designCapacityMah = designCapacityMah
     )
 }
@@ -180,7 +188,12 @@ class SettingsRepository(private val context: Context) {
             lithiumPlatingAlertEnabled = prefs[KEY_LITHIUM_PLATING_ALERT_ENABLED] ?: false,
             trickleSoakAlertEnabled = prefs[KEY_TRICKLE_SOAK_ALERT_ENABLED] ?: false,
             rapidHeatingAlertEnabled = prefs[KEY_RAPID_HEATING_ALERT_ENABLED] ?: false,
-            automationBroadcastsEnabled = prefs[KEY_AUTOMATION_BROADCASTS_ENABLED] ?: false
+            automationBroadcastsEnabled = prefs[KEY_AUTOMATION_BROADCASTS_ENABLED] ?: false,
+            unstableChargerAlertEnabled = prefs[KEY_UNSTABLE_CHARGER_ALERT_ENABLED] ?: false,
+            usbSecurityAlertEnabled = prefs[KEY_USB_SECURITY_ALERT_ENABLED] ?: false,
+            deepDischargeAlertEnabled = prefs[KEY_DEEP_DISCHARGE_ALERT_ENABLED] ?: true,
+            dailyBudgetTargetHour = (prefs[KEY_DAILY_BUDGET_TARGET_HOUR] ?: 23).coerceIn(18, 23),
+            redactDeviceInReports = prefs[KEY_REDACT_DEVICE_IN_REPORTS] ?: false
         )
     }
 
@@ -398,6 +411,26 @@ class SettingsRepository(private val context: Context) {
         context.voltLogDataStore.edit { it[KEY_AUTOMATION_BROADCASTS_ENABLED] = enabled }
     }
 
+    suspend fun setUnstableChargerAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_UNSTABLE_CHARGER_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setUsbSecurityAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_USB_SECURITY_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setDeepDischargeAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_DEEP_DISCHARGE_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setDailyBudgetTargetHour(hour: Int) {
+        context.voltLogDataStore.edit { it[KEY_DAILY_BUDGET_TARGET_HOUR] = hour.coerceIn(18, 23) }
+    }
+
+    suspend fun setRedactDeviceInReports(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_REDACT_DEVICE_IN_REPORTS] = enabled }
+    }
+
     companion object {
         private const val THEME_CACHE_PREFS = "voltlog_theme_cache"
         private const val KEY_CACHED_THEME_MODE = "theme_mode"
@@ -449,6 +482,11 @@ class SettingsRepository(private val context: Context) {
         private val KEY_TRICKLE_SOAK_ALERT_ENABLED = booleanPreferencesKey("trickle_soak_alert_enabled")
         private val KEY_RAPID_HEATING_ALERT_ENABLED = booleanPreferencesKey("rapid_heating_alert_enabled")
         private val KEY_AUTOMATION_BROADCASTS_ENABLED = booleanPreferencesKey("automation_broadcasts_enabled")
+        private val KEY_UNSTABLE_CHARGER_ALERT_ENABLED = booleanPreferencesKey("unstable_charger_alert_enabled")
+        private val KEY_USB_SECURITY_ALERT_ENABLED = booleanPreferencesKey("usb_security_alert_enabled")
+        private val KEY_DEEP_DISCHARGE_ALERT_ENABLED = booleanPreferencesKey("deep_discharge_alert_enabled")
+        private val KEY_DAILY_BUDGET_TARGET_HOUR = intPreferencesKey("daily_budget_target_hour")
+        private val KEY_REDACT_DEVICE_IN_REPORTS = booleanPreferencesKey("redact_device_in_reports")
 
         private val FAHRENHEIT_COUNTRIES = setOf("US", "BS", "BZ", "KY", "PW")
 

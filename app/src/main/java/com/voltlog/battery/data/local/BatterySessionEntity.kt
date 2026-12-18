@@ -46,5 +46,7 @@ data class BatterySessionEntity(
     @ColumnInfo(defaultValue = "")
     val note: String = "",
     @ColumnInfo(defaultValue = "")
-    val tag: String = ""
+    val tag: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val excludeFromHealth: Boolean = false
 )

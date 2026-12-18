@@ -94,17 +94,24 @@ import com.voltlog.battery.domain.BypassPowerStatus
 import com.voltlog.battery.domain.CRatePlatingStatus
 import com.voltlog.battery.domain.CRateTier
 import com.voltlog.battery.domain.ChargingClassification
+import com.voltlog.battery.domain.ColdShutdownPeukertReport
+import com.voltlog.battery.domain.DailyBatteryBudget
+import com.voltlog.battery.domain.DailyBudgetStatus
 import com.voltlog.battery.domain.LithiumPlatingRisk
 import com.voltlog.battery.domain.LiveThermalAndSpikeStatus
+import com.voltlog.battery.domain.ShutdownRiskLevel
 import com.voltlog.battery.domain.SinceLastChargeAnchorType
 import com.voltlog.battery.domain.SinceLastChargeStats
 import com.voltlog.battery.domain.ThermalVelocityTrend
+import com.voltlog.battery.domain.UsbPortSecurityStatus
+import com.voltlog.battery.domain.UsbSecurityLevel
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkSheet
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
 import com.voltlog.battery.ui.calculator.BatteryCalculatorSheet
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.FormatUtils
+import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.components.LiveCurrentWaveformChart
 import com.voltlog.battery.ui.components.MetricTileCard
 import com.voltlog.battery.ui.components.StatusPillBadge
@@ -333,6 +340,20 @@ fun DashboardScreen(
                 )
             }
 
+            // v4.0 Live Safety & Security Alert Banner (USB data port / unstable charger / low shutdown margin)
+            val showLiveSafetyBanner = state.usbSecurityStatus.level != UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY ||
+                state.isChargerUnstableLive ||
+                state.coldShutdownPreview?.liveShutdownRisk == ShutdownRiskLevel.HIGH_SHUTDOWN_RISK
+            if (showLiveSafetyBanner) {
+                item {
+                    LiveSafetyGuardBanner(
+                        usbSecurityStatus = state.usbSecurityStatus,
+                        isChargerUnstableLive = state.isChargerUnstableLive,
+                        coldShutdownPreview = state.coldShutdownPreview
+                    )
+                }
+            }
+
             val sotStats = state.sinceLastCharge
             if (sotStats != null) {
                 item {
@@ -340,6 +361,13 @@ fun DashboardScreen(
                         stats = sotStats,
                         onReset = { viewModel.resetSinceLastCharge() }
                     )
+                }
+            }
+
+            // v4.0 Daily Energy Budget & Bedtime Pace Tracker
+            state.dailyBudget?.let { budget ->
+                item {
+                    DailyBudgetCard(budget = budget)
                 }
             }
 
@@ -1336,4 +1364,157 @@ private fun TelemetryMetricsGrid(
 private fun checkIgnoringBatteryOpt(context: Context): Boolean {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
     return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+@Composable
+private fun LiveSafetyGuardBanner(
+    usbSecurityStatus: UsbPortSecurityStatus,
+    isChargerUnstableLive: Boolean,
+    coldShutdownPreview: ColdShutdownPeukertReport?
+) {
+    val semantic = LocalVoltLogColors.current
+    val isCritical = usbSecurityStatus.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT ||
+        isChargerUnstableLive ||
+        coldShutdownPreview?.liveShutdownRisk == ShutdownRiskLevel.HIGH_SHUTDOWN_RISK
+    val accent = if (isCritical) semantic.tempHotRed else semantic.tempAmber
+
+    val title = when {
+        usbSecurityStatus.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT ->
+            stringResource(R.string.live_safety_usb_host_title)
+        isChargerUnstableLive ->
+            stringResource(R.string.live_safety_unstable_charger_title)
+        coldShutdownPreview?.liveShutdownRisk == ShutdownRiskLevel.HIGH_SHUTDOWN_RISK ->
+            stringResource(R.string.live_safety_shutdown_title)
+        else ->
+            stringResource(R.string.live_safety_usb_caution_title)
+    }
+
+    val body = when {
+        usbSecurityStatus.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT ->
+            stringResource(
+                R.string.live_safety_usb_host_body,
+                usbSecurityStatus.connectedUsbCount,
+                usbSecurityStatus.externalHidCount
+            )
+        isChargerUnstableLive ->
+            stringResource(R.string.live_safety_unstable_charger_body)
+        coldShutdownPreview?.liveShutdownRisk == ShutdownRiskLevel.HIGH_SHUTDOWN_RISK ->
+            stringResource(R.string.live_safety_shutdown_body, coldShutdownPreview.shutdownMarginMv)
+        else ->
+            stringResource(R.string.live_safety_usb_caution_body)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyBudgetCard(budget: DailyBatteryBudget) {
+    val semantic = LocalVoltLogColors.current
+    val statusColor = FormatUtils.budgetStatusColor(budget.status, semantic)
+    val statusLabel = when (budget.status) {
+        DailyBudgetStatus.CHARGING -> stringResource(R.string.budget_status_charging)
+        DailyBudgetStatus.ON_TRACK -> stringResource(R.string.budget_status_on_track)
+        DailyBudgetStatus.TIGHT -> stringResource(R.string.budget_status_tight)
+        DailyBudgetStatus.OVER_BUDGET -> stringResource(R.string.budget_status_over)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.daily_budget_title, budget.targetHour),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                StatusPillBadge(text = statusLabel, color = statusColor)
+            }
+
+            KeyValueRow(
+                label = stringResource(R.string.daily_budget_safe_pace),
+                value = String.format(
+                    java.util.Locale.getDefault(),
+                    "%.1f %%/h (%d mA)",
+                    budget.safeBudgetPctPerHour,
+                    budget.safeBudgetMa
+                )
+            )
+            KeyValueRow(
+                label = stringResource(R.string.daily_budget_projected, budget.targetHour),
+                value = "${budget.projectedLevelAtTarget}%",
+                valueColor = statusColor
+            )
+            if (budget.status == DailyBudgetStatus.OVER_BUDGET && budget.reductionNeededPctPerHour >= 0.3) {
+                Text(
+                    text = stringResource(
+                        R.string.daily_budget_trim_hint,
+                        budget.reductionNeededPctPerHour,
+                        budget.reserveFloorPercent
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = semantic.tempAmber
+                )
+            }
+        }
+    }
 }

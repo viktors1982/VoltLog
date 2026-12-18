@@ -21,6 +21,7 @@ object AutomationBroadcastEmitter {
     const val ACTION_BATTERY_ALERT = "com.voltlog.battery.ACTION_BATTERY_ALERT"
     const val ACTION_CHARGE_TARGET = "com.voltlog.battery.ACTION_CHARGE_TARGET"
     const val ACTION_THERMAL_ALERT = "com.voltlog.battery.ACTION_THERMAL_ALERT"
+    const val ACTION_SAFETY_ALERT = "com.voltlog.battery.ACTION_SAFETY_ALERT"
     const val ACTION_TELEMETRY_SNAPSHOT = "com.voltlog.battery.ACTION_TELEMETRY_SNAPSHOT"
 
     const val EXTRA_ALERT_TYPE = "alert_type"
@@ -48,6 +49,9 @@ object AutomationBroadcastEmitter {
             BatteryAlertType.THERMAL_THROTTLING,
             BatteryAlertType.LITHIUM_PLATING_RISK,
             BatteryAlertType.RAPID_HEATING -> ACTION_THERMAL_ALERT
+            BatteryAlertType.UNSTABLE_CHARGER_SAFETY,
+            BatteryAlertType.USB_DATA_PORT_SECURITY,
+            BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD -> ACTION_SAFETY_ALERT
             else -> ACTION_BATTERY_ALERT
         }
         return Intent(action).apply {
@@ -112,6 +116,7 @@ object AutomationBroadcastEmitter {
         appendLine("Actions:")
         appendLine("  • $ACTION_CHARGE_TARGET (80% target / 100% full -> cut smart plug)")
         appendLine("  • $ACTION_THERMAL_ALERT (heat, cold, throttling, lithium plating, rapid heating)")
+        appendLine("  • $ACTION_SAFETY_ALERT (unstable charger/cable, USB data-port security, deep-discharge voltage floor)")
         appendLine("  • $ACTION_BATTERY_ALERT (all alerts unified)")
         appendLine("  • $ACTION_TELEMETRY_SNAPSHOT (test / status snapshot)")
         appendLine("Extras:")

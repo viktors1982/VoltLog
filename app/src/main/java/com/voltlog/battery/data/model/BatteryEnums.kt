@@ -159,6 +159,7 @@ enum class BatteryPartStatus {
 
 enum class AnalyticsCategory {
     OVERVIEW,
+    SAFETY,
     HEALTH_LAB,
     DRAIN_SLEEP,
     CHARGING_HEAT
@@ -171,5 +172,6 @@ enum class OptimizationActionTarget {
     CHARGING_LIMIT,
     APP_STANDBY,
     CALCULATOR_LAB,
+    SAFETY_TAB,
     NONE
 }

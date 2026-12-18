@@ -33,7 +33,9 @@ data class LiveBatteryReading(
     val maxChargingVoltageUv: Int? = null,
     val osChargeTimeRemainingMs: Long? = null,
     val isDeviceIdleMode: Boolean = false,
-    val isDeviceLightIdleMode: Boolean = false
+    val isDeviceLightIdleMode: Boolean = false,
+    val usbConnectedHostOrDeviceCount: Int = 0,
+    val externalHidInputCount: Int = 0
 ) {
     val temperatureC: Double
         get() = temperatureTenthsC / 10.0

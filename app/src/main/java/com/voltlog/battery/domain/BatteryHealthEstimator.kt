@@ -25,7 +25,8 @@ data class BatteryHealthReport(
     val totalPercentMeasured: Int,
     val confidence: HealthConfidence,
     val estimatedWearCycles30d: Double,
-    val trendPoints: List<HealthTrendPoint>
+    val trendPoints: List<HealthTrendPoint>,
+    val excludedSessionCount: Int = 0
 )
 
 /**
@@ -54,6 +55,7 @@ object BatteryHealthEstimator {
         var wearCycles30d = 0.0
         var totalChargeDeltaMah = 0.0
         var totalLevelDelta = 0
+        var excludedCount = 0
         val trendPoints = mutableListOf<HealthTrendPoint>()
 
         val chronological = sessions.sortedBy { it.endTimeMs }
@@ -66,6 +68,10 @@ object BatteryHealthEstimator {
             }
 
             if (session.isActive) continue
+            if (session.excludeFromHealth) {
+                excludedCount++
+                continue
+            }
 
             val levelDelta = session.endLevel - session.startLevel
             if (levelDelta < MIN_LEVEL_DELTA_PERCENT) continue
@@ -121,7 +127,8 @@ object BatteryHealthEstimator {
             totalPercentMeasured = totalLevelDelta,
             confidence = confidence,
             estimatedWearCycles30d = wearCycles30d,
-            trendPoints = trendPoints
+            trendPoints = trendPoints,
+            excludedSessionCount = excludedCount
         )
     }
 

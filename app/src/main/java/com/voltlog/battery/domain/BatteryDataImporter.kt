@@ -126,6 +126,7 @@ object BatteryDataImporter {
         val origId = obj.longVal("id") ?: 0L
         val note = obj.stringVal("note").orEmpty().take(240)
         val tag = obj.stringVal("tag").orEmpty().take(48)
+        val excludeFromHealth = obj.boolVal("excludeFromHealth") ?: false
 
         return ImportedSessionRecord(
             originalId = origId,
@@ -156,7 +157,8 @@ object BatteryDataImporter {
                 currentSampleCount = if (obj.doubleVal("avgCurrentMa") != null) sampleCount else 0,
                 powerSampleCount = if (obj.doubleVal("avgPowerW") != null) sampleCount else 0,
                 note = note,
-                tag = tag
+                tag = tag,
+                excludeFromHealth = excludeFromHealth
             )
         )
     }

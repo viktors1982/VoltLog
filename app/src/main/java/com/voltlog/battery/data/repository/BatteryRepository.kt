@@ -21,6 +21,9 @@ import com.voltlog.battery.domain.ExportDeviceInfo
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
 import com.voltlog.battery.domain.SessionClassifier
 import com.voltlog.battery.monitor.BatteryHardwareReader
+import com.voltlog.battery.monitor.DatabaseIntegrityStatus
+import com.voltlog.battery.monitor.PrivacySecurityAuditReport
+import com.voltlog.battery.monitor.PrivacySecurityAuditor
 import com.voltlog.battery.monitor.PrivilegedBatteryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -164,6 +167,35 @@ class BatteryRepository(
         val cleanNote = note.trim().take(240)
         val cleanTag = tag.trim().take(48)
         batteryDao.updateSessionAnnotation(sessionId, cleanNote, cleanTag) > 0
+    }
+
+    suspend fun updateSessionExcludeFromHealth(
+        sessionId: Long,
+        excluded: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        batteryDao.updateSessionExcludeFromHealth(sessionId, excluded) > 0
+    }
+
+    suspend fun runPrivacySecurityAudit(): PrivacySecurityAuditReport = withContext(Dispatchers.IO) {
+        val dbIntegrity = runCatching {
+            val db = database.openHelper.readableDatabase
+            val message = db.query("PRAGMA quick_check").use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) ?: "unknown" else "empty"
+            }
+            val sizeBytes = PrivacySecurityAuditor.measureDatabaseSizeBytes(context)
+            DatabaseIntegrityStatus(
+                isHealthy = message.equals("ok", ignoreCase = true),
+                checkMessage = message,
+                databaseSizeBytes = sizeBytes
+            )
+        }.getOrElse { err ->
+            DatabaseIntegrityStatus(
+                isHealthy = false,
+                checkMessage = err.message ?: "error",
+                databaseSizeBytes = PrivacySecurityAuditor.measureDatabaseSizeBytes(context)
+            )
+        }
+        PrivacySecurityAuditor.audit(context, dbIntegrity)
     }
 
     suspend fun getSamplesWindowChronological(

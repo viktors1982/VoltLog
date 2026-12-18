@@ -27,6 +27,20 @@ data class DiagnosticReportInput(
     val powerSaveRoi: PowerSaveRoiReport? = null,
     val hourlyHeatmap: HourlyDrainHeatmap? = null,
     val optimizationPlan: BatteryOptimizationPlan? = null,
+    // v4.0 Safety, Security & Advanced Physics fields
+    val safetyShield: BatterySafetyShieldReport? = null,
+    val microShort: MicroShortReport? = null,
+    val chargerSafety: ChargerSafetyReport? = null,
+    val usbSecurity: UsbSecurityAuditReport? = null,
+    val copperGuard: CopperDissolutionReport? = null,
+    val thermalTrap: ThermalTrapReport? = null,
+    val dvDqReport: DifferentialVoltageReport? = null,
+    val tempCompResistance: TempCompensatedResistanceReport? = null,
+    val hysteresisReport: VoltageHysteresisReport? = null,
+    val coldShutdown: ColdShutdownPeukertReport? = null,
+    val weeklyTrend: LongitudinalTrendReport? = null,
+    val chargingEfficiency: ChargingEfficiencyReport? = null,
+    val redactDeviceInfo: Boolean = false,
     val generatedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -37,18 +51,25 @@ data class DiagnosticReportInput(
  */
 object BatteryDiagnosticReportGenerator {
 
-    fun generateMarkdown(input: DiagnosticReportInput): String = buildString {
-        val dateStr = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(input.generatedAtMs))
+    fun generateMarkdown(input: DiagnosticReportInput): String {
+        val body = buildString {
+            val dateStr = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+                .withZone(ZoneId.systemDefault())
+                .format(Instant.ofEpochMilli(input.generatedAtMs))
 
-        appendLine("# VoltLog Battery Diagnostic Report")
-        appendLine("- **Device:** ${input.deviceName} (${input.androidVersion})")
-        appendLine("- **App:** VoltLog ${input.appVersion} (100% Offline)")
-        appendLine("- **Generated:** $dateStr")
-        appendLine("- **Design Capacity:** ${input.designCapacityMah} mAh" +
-            (input.hardwareCycleCount?.let { " | **Hardware Cycles:** $it" } ?: ""))
-        appendLine()
+            val displayedDevice = if (input.redactDeviceInfo) {
+                "Redacted Android Device"
+            } else {
+                "${input.deviceName} (${input.androidVersion})"
+            }
+
+            appendLine("# VoltLog Battery Diagnostic Report")
+            appendLine("- **Device:** $displayedDevice")
+            appendLine("- **App:** VoltLog ${input.appVersion} (100% Offline, Zero INTERNET Permission)")
+            appendLine("- **Generated:** $dateStr")
+            appendLine("- **Design Capacity:** ${input.designCapacityMah} mAh" +
+                (input.hardwareCycleCount?.let { " | **Hardware Cycles:** $it" } ?: ""))
+            appendLine()
 
         input.optimizationPlan?.let { plan ->
             appendLine("## Overall Battery Care Score: ${plan.careScore}/100")
@@ -216,6 +237,102 @@ object BatteryDiagnosticReportGenerator {
                 appendLine("${idx + 1}. [${rec.impact.name}] ${formatRecommendationSummary(rec)}")
             }
         }
+
+        val hasSafetyOrScience = input.safetyShield != null ||
+            input.tempCompResistance?.compensated25CMilliohms != null ||
+            input.dvDqReport?.primaryPeakDvDq != null ||
+            input.hysteresisReport?.meanHysteresisMv != null ||
+            input.coldShutdown != null ||
+            input.weeklyTrend?.verdict != null ||
+            input.chargingEfficiency != null
+
+        if (hasSafetyOrScience) {
+            appendLine()
+            appendLine("## 5. Safety Shield, Security & Advanced Physics")
+            input.safetyShield?.let { sh ->
+                appendLine("- **UL/IEC Safety Shield:** ${sh.safetyScore}/100 (${sh.riskLevel.name}) | Checks Passed: ${sh.passedChecksCount}/${sh.totalChecksCount}")
+            }
+            input.microShort?.takeIf { it.risk != MicroShortRisk.INSUFFICIENT_DATA }?.let { ms ->
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "- **Micro-Short / Self-Discharge:** %s | High-Deep-Sleep Median: %.2f%%/h (%d sessions)",
+                        ms.risk.name,
+                        ms.medianHighSleepDrainPctPerHour ?: 0.0,
+                        ms.evaluatedHighSleepSessions
+                    )
+                )
+            }
+            input.chargerSafety?.takeIf { it.evaluatedSamples > 0 }?.let { cs ->
+                val ripple = cs.ccCurrentRipplePercent?.let { String.format(Locale.US, "%.1f%% ripple", it) } ?: "N/A"
+                appendLine("- **Charger & Cable Safety:** Grade ${cs.grade.badge} (${cs.safetyScore}/100) | CC $ripple | Over-V: ${cs.overVoltageEventCount} | Disconnect Loops: ${cs.disconnectLoopCount}")
+            }
+            input.usbSecurity?.let { usb ->
+                appendLine("- **USB Port Security:** Live=${usb.liveStatus.level.name} | USB Sessions: ${usb.usbChargingSessionCount} vs Safe AC/Wireless: ${usb.safeAcOrWirelessSessionCount}")
+            }
+            input.copperGuard?.takeIf { it.sampleCount > 0 }?.let { cg ->
+                appendLine("- **Copper Dissolution Guard:** ${cg.risk.name} | Lowest: ${cg.lowestVoltageMv ?: 0} mV | <3.50V: ${cg.below3500MvMinutes} min | <=10%% Sessions: ${cg.deepBelow10PctSessions}")
+            }
+            input.thermalTrap?.takeIf { it.status != ThermalDissipationStatus.INSUFFICIENT_DATA }?.let { tt ->
+                val coolStr = tt.avgCoolingRateCPerMin?.let { String.format(Locale.US, "%.2f C/min", it) } ?: "N/A"
+                appendLine("- **Thermal Trap & Cooling:** ${tt.status.name} | External Heat Trap: ${tt.externalHeatTrapMinutes} min | Cooling Rate: $coolStr")
+            }
+            input.tempCompResistance?.takeIf { it.compensated25CMilliohms != null }?.let { tc ->
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "- **Temp-Compensated R_i (25 C):** %.0f mOhm (raw %.0f mOhm at %.1f C) | Trend: %s",
+                        tc.compensated25CMilliohms ?: 0.0,
+                        tc.rawMedianMilliohms ?: 0.0,
+                        tc.avgMeasurementTempC ?: 25.0,
+                        tc.trend.name
+                    )
+                )
+            }
+            input.dvDqReport?.takeIf { it.degradationMode != DegradationMode.INSUFFICIENT_DATA }?.let { dv ->
+                appendLine("- **dV/dQ Degradation Mode:** ${dv.degradationMode.name} | Peak at ${dv.primaryPeakSocPercent ?: 0}% SoC")
+            }
+            input.hysteresisReport?.takeIf { it.health != PolarizationHealth.INSUFFICIENT_DATA }?.let { hy ->
+                val hMv = hy.meanHysteresisMv?.let { String.format(Locale.US, "%.0f mV", it) } ?: "N/A"
+                val rMv = hy.avgPostChargeRelaxationDropMv?.let { String.format(Locale.US, "%.0f mV", it) } ?: "N/A"
+                appendLine("- **OCV Hysteresis & Relaxation:** ${hy.health.name} | Mean Hysteresis: $hMv | Post-Charge Relaxation: $rMv")
+            }
+            input.coldShutdown?.let { cs ->
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "- **Shutdown Margin & Peukert:** Margin %d mV (%s, 0 C Risk: %s) | Peukert Effective Capacity: %.1f%% (%d mAh)",
+                        cs.shutdownMarginMv,
+                        cs.liveShutdownRisk.name,
+                        cs.coldZeroCShutdownRisk.name,
+                        cs.peukertEffectiveCapacityPercent,
+                        cs.peukertEffectiveCapacityMah
+                    )
+                )
+            }
+            input.weeklyTrend?.takeIf { it.verdict != WeeklyTrendVerdict.INSUFFICIENT_DATA }?.let { wt ->
+                appendLine("- **Week-over-Week Trend:** ${wt.verdict.name}")
+            }
+            input.chargingEfficiency?.takeIf { it.sessionCount > 0 }?.let { eff ->
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "- **Wall Charging Efficiency & CO2:** %.1f%% avg | Wasted Heat: %.1f Wh | Projected CO2: %.2f kg/yr",
+                        eff.weightedEfficiencyPercent,
+                        eff.wastedHeatEnergyWh,
+                        eff.projectedAnnualCo2Kg
+                    )
+                )
+            }
+        }
+        }
+        val sha256 = ReportIntegritySigner.computeSha256Hex(body)
+        return buildString {
+            append(body)
+            appendLine()
+            appendLine("---")
+            appendLine("- **Integrity SHA-256:** `$sha256`")
+        }
     }
 
     private fun formatLifecycleStage(stage: BatteryLifecycleStage): String = when (stage) {
@@ -252,6 +369,14 @@ object BatteryDiagnosticReportGenerator {
             String.format(Locale.US, "Use Battery Saver when needed (saves %.0f%%, ~+%.0f min SoT)", rec.primaryMetric ?: 15.0, rec.secondaryMetric ?: 35.0)
         OptimizationRecommendationType.FUEL_GAUGE_CALIBRATION_CHECK ->
             "Recalibrate battery fuel gauge (${(rec.primaryMetric ?: 3.0).toInt()} sudden % jumps detected)"
+        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER ->
+            String.format(Locale.US, "Inspect or replace unstable charger/USB-C cable (%.0f%% ripple, %d disconnect loops)", rec.primaryMetric ?: 0.0, (rec.secondaryMetric ?: 0.0).toInt())
+        OptimizationRecommendationType.AVOID_DEEP_VOLTAGE_DISCHARGE ->
+            String.format(Locale.US, "Avoid deep discharges below 10%% / 3.40 V (lowest %.0f mV) to prevent copper dissolution", rec.primaryMetric ?: 3400.0)
+        OptimizationRecommendationType.CHECK_SELF_DISCHARGE_SAFETY ->
+            String.format(Locale.US, "Inspect battery for abnormal idle self-discharge (%.2f%%/h during deep sleep)", rec.primaryMetric ?: 1.8)
+        OptimizationRecommendationType.CHECK_THERMAL_TRAP ->
+            String.format(Locale.US, "Avoid charging under pillows/blankets or thick insulated cases (%d min external heat trap)", (rec.primaryMetric ?: 0.0).toInt())
         OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
             "Top-tier battery care habits — thermal, charging, and standby telemetry are healthy"
     }

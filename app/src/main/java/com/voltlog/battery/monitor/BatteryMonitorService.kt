@@ -791,6 +791,29 @@ class BatteryMonitorService : LifecycleService() {
                 localized.getString(R.string.alert_rapid_heating_title, tempStr) to
                     localized.getString(R.string.alert_rapid_heating_body, deltaStr)
             }
+
+            BatteryAlertType.UNSTABLE_CHARGER_SAFETY -> {
+                val mvStr = FormatUtils.formatVoltageV(reading.voltageMv)
+                localized.getString(R.string.alert_unstable_charger_title) to
+                    localized.getString(R.string.alert_unstable_charger_body, mvStr)
+            }
+
+            BatteryAlertType.USB_DATA_PORT_SECURITY -> {
+                val isActiveHost = (event.thresholdValue ?: 1) >= 2
+                if (isActiveHost) {
+                    localized.getString(R.string.alert_usb_security_host_title) to
+                        localized.getString(R.string.alert_usb_security_host_body)
+                } else {
+                    localized.getString(R.string.alert_usb_security_title) to
+                        localized.getString(R.string.alert_usb_security_body)
+                }
+            }
+
+            BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD -> {
+                val mvStr = FormatUtils.formatVoltageV(reading.voltageMv)
+                localized.getString(R.string.alert_deep_discharge_title, mvStr) to
+                    localized.getString(R.string.alert_deep_discharge_body, reading.levelPercent)
+            }
         }
 
         val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)

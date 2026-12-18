@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -28,11 +29,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,10 +44,13 @@ import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryRuntimeSimulator
 import com.voltlog.battery.domain.LifespanProjectionEngine
+import com.voltlog.battery.domain.PowerSavingOptions
+import com.voltlog.battery.domain.PowerSavingSimulator
 import com.voltlog.battery.domain.SmartChargePlanner
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.KeyValueRow
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
+import com.voltlog.battery.util.OemBatteryGuide
 import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -53,6 +59,7 @@ private const val TAB_DISCHARGE = 0
 private const val TAB_CHARGE = 1
 private const val TAB_LIFESPAN = 2
 const val CALCULATOR_TAB_SMART_PLAN = 3
+const val CALCULATOR_TAB_OPTIMIZE = 4
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -68,13 +75,22 @@ fun BatteryCalculatorSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val semantic = LocalVoltLogColors.current
+    val context = LocalContext.current
 
     var activeTab by rememberSaveable(initialTab) {
         mutableIntStateOf(
-            initialTab?.coerceIn(TAB_DISCHARGE, CALCULATOR_TAB_SMART_PLAN)
+            initialTab?.coerceIn(TAB_DISCHARGE, CALCULATOR_TAB_OPTIMIZE)
                 ?: if (liveChargeWatts != null && liveDrawWatts == null) TAB_CHARGE else TAB_DISCHARGE
         )
     }
+
+    // v4.0 Feature #17: Interactive Power-Saving What-If Optimizer state
+    var opt60Hz by rememberSaveable { mutableStateOf(true) }
+    var optLowerBright by rememberSaveable { mutableStateOf(true) }
+    var optPrefer4g by rememberSaveable { mutableStateOf(false) }
+    var optOledBlack by rememberSaveable { mutableStateOf(true) }
+    var optBatterySaver by rememberSaveable { mutableStateOf(false) }
+    var optOvernightFix by rememberSaveable { mutableStateOf(false) }
 
     // Discharge tab state (clamped to slider bounds 0.2..12.0 W)
     var dischargeStartPct by rememberSaveable { mutableIntStateOf(currentLevelPercent.coerceIn(5, 100)) }
@@ -158,6 +174,11 @@ fun BatteryCalculatorSheet(
                     selected = activeTab == CALCULATOR_TAB_SMART_PLAN,
                     onClick = { activeTab = CALCULATOR_TAB_SMART_PLAN },
                     label = { Text(stringResource(R.string.calc_tab_smart_plan)) }
+                )
+                FilterChip(
+                    selected = activeTab == CALCULATOR_TAB_OPTIMIZE,
+                    onClick = { activeTab = CALCULATOR_TAB_OPTIMIZE },
+                    label = { Text(stringResource(R.string.calc_tab_optimize)) }
                 )
             }
 
@@ -592,6 +613,122 @@ fun BatteryCalculatorSheet(
                                     FormatUtils.formatTempThreshold(32, temperatureUnit)
                                 )
                             )
+                        }
+                    }
+                }
+
+                CALCULATOR_TAB_OPTIMIZE -> {
+                    val sim = remember(
+                        opt60Hz,
+                        optLowerBright,
+                        optPrefer4g,
+                        optOledBlack,
+                        optBatterySaver,
+                        optOvernightFix,
+                        designCapacityMah
+                    ) {
+                        PowerSavingSimulator.simulate(
+                            options = PowerSavingOptions(
+                                limitRefresh60Hz = opt60Hz,
+                                lowerBrightness30Pct = optLowerBright,
+                                prefer4gOver5g = optPrefer4g,
+                                useOledPureBlack = optOledBlack,
+                                enableBatterySaver = optBatterySaver,
+                                restrictOvernightWakelocks = optOvernightFix
+                            ),
+                            designCapacityMah = designCapacityMah
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.opt_sim_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = opt60Hz,
+                            onClick = { opt60Hz = !opt60Hz },
+                            label = { Text(stringResource(R.string.opt_sim_60hz)) }
+                        )
+                        FilterChip(
+                            selected = optLowerBright,
+                            onClick = { optLowerBright = !optLowerBright },
+                            label = { Text(stringResource(R.string.opt_sim_brightness)) }
+                        )
+                        FilterChip(
+                            selected = optPrefer4g,
+                            onClick = { optPrefer4g = !optPrefer4g },
+                            label = { Text(stringResource(R.string.opt_sim_4g)) }
+                        )
+                        FilterChip(
+                            selected = optOledBlack,
+                            onClick = { optOledBlack = !optOledBlack },
+                            label = { Text(stringResource(R.string.opt_sim_oled)) }
+                        )
+                        FilterChip(
+                            selected = optBatterySaver,
+                            onClick = { optBatterySaver = !optBatterySaver },
+                            label = { Text(stringResource(R.string.opt_sim_battery_saver)) }
+                        )
+                        FilterChip(
+                            selected = optOvernightFix,
+                            onClick = { optOvernightFix = !optOvernightFix },
+                            label = { Text(stringResource(R.string.opt_sim_wakelocks)) }
+                        )
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KeyValueRow(
+                                label = stringResource(R.string.opt_sim_projected_sot),
+                                value = "${FormatUtils.formatEtaMinutes(sim.projectedSotMinutes.toLong())} (+${sim.extraSotMinutes} min)",
+                                valueColor = semantic.charging
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.opt_sim_drain_reduction),
+                                value = String.format(Locale.getDefault(), "-%.0f%%", sim.totalDrainReductionPercent),
+                                valueColor = semantic.full
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.opt_sim_daily_mah_saved),
+                                value = "${sim.dailyMahSaved} mAh/d"
+                            )
+                            KeyValueRow(
+                                label = stringResource(R.string.opt_sim_annual_cycles_saved),
+                                value = String.format(Locale.getDefault(), "%.0f / yr", sim.annualWearCyclesSaved),
+                                valueColor = semantic.charging
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledTonalButton(onClick = { OemBatteryGuide.openDisplaySettings(context) }) {
+                            Text(text = stringResource(R.string.opt_action_open_display))
+                        }
+                        FilledTonalButton(onClick = { OemBatteryGuide.openNetworkSettings(context) }) {
+                            Text(text = stringResource(R.string.opt_action_open_network))
+                        }
+                        FilledTonalButton(onClick = { OemBatteryGuide.openBatterySaverSettings(context) }) {
+                            Text(text = stringResource(R.string.opt_action_open_battery))
                         }
                     }
                 }

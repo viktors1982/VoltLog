@@ -871,4 +871,256 @@
     <string name="action_share_diagnostic_report">Share Full Report</string>
     <string name="export_diagnostic_report">Share Full Battery Diagnostic Report (.md)</string>
     <string name="diagnostic_report_subject">VoltLog Battery Diagnostic Report</string>
+    <string name="about_check_updates_loghub">Check Updates via LogHub</string>
+
+    <!-- v4.0: Safety Shield, Cyber/USB Security, Advanced Physics & Pro Optimization (18 Features) -->
+    <string name="analytics_cat_safety">Safety</string>
+    <string name="opt_action_open_safety">Open Safety Shield</string>
+    <string name="calc_tab_optimize">Optimize</string>
+
+    <!-- Feature #1: Composite UL 2054 / IEC 62133 Battery Safety Shield -->
+    <string name="safety_shield_title">Battery Safety Shield (UL / IEC)</string>
+    <string name="safety_shield_checks_passed">%1$d of %2$d safety checks passed</string>
+    <string name="safety_shield_all_clear">All electrical, thermal, self-discharge, and USB port safety checks are clear.</string>
+    <string name="safety_level_safe">Safe</string>
+    <string name="safety_level_advisory">Advisory</string>
+    <string name="safety_level_elevated">Elevated</string>
+    <string name="safety_level_critical">Critical</string>
+    <string name="safety_flag_hal_fault">HAL Health Fault</string>
+    <string name="safety_flag_thermal_runaway">Thermal Spike</string>
+    <string name="safety_flag_micro_short">Self-Discharge</string>
+    <string name="safety_flag_unstable_charger">Unstable Charger</string>
+    <string name="safety_flag_usb_port">USB Host / HID</string>
+    <string name="safety_flag_copper_dissolution">Low-V Deep Drain</string>
+    <string name="safety_flag_thermal_trap">Heat Trap</string>
+    <string name="safety_flag_swelling">Swelling Risk</string>
+
+    <!-- Feature #2: Internal Micro-Short (ISC) & Abnormal Self-Discharge Detector -->
+    <string name="micro_short_title">Micro-Short &amp; Self-Discharge Guard</string>
+    <string name="micro_short_normal">Normal</string>
+    <string name="micro_short_watch">Watch</string>
+    <string name="micro_short_suspected">Suspected ISC</string>
+    <string name="micro_short_insufficient_hint" formatted="false">Needs at least one completed ≥2h idle session with ≥85% CPU Deep Sleep to separate chemical self-discharge from app wakelocks.</string>
+    <string name="micro_short_median_drain">Deep-Sleep Median Drain</string>
+    <string name="micro_short_median_current">Deep-Sleep Current</string>
+    <string name="micro_short_voltage_decay">Resting Voltage Decay</string>
+    <string name="micro_short_sessions_split">Deep-Sleep vs Wakelock Nights</string>
+    <string name="micro_short_sessions_split_val">%1$d clean sleep / %2$d wakelock</string>
+    <string name="micro_short_footnote" formatted="false">Evaluates idle loss only when CPU Deep Sleep ≥85% so software wakelocks are not confused with internal cell self-discharge.</string>
+
+    <!-- Feature #3: Counterfeit / Faulty Charger & USB-C Cable Safety Guard -->
+    <string name="charger_safety_title">Charger &amp; USB-C Cable Safety</string>
+    <string name="charger_safety_grade_badge">Grade %1$s • %2$d/100</string>
+    <string name="charger_safety_empty_hint">Plug in a charger to inspect CC current ripple, over-voltage spikes, brownouts, and micro-arcing disconnect loops.</string>
+    <string name="charger_safety_ripple">CC Current Ripple (CV)</string>
+    <string name="charger_safety_overvoltage" formatted="false">Over-Voltage Events (≥4.55 V)</string>
+    <string name="charger_safety_brownouts">Plugged Voltage Brownouts</string>
+    <string name="charger_safety_disconnect_loops">Disconnect-Flap Loops</string>
+    <string name="charger_safety_footnote">High current oscillation or rapid reconnect loops indicate worn USB-C contacts, thin cables, or poorly regulated power bricks.</string>
+
+    <!-- Feature #4: USB Public-Port Juice-Jacking & ChoiCeJacking Security Guard -->
+    <string name="usb_sec_title">USB Port &amp; Juice-Jacking Guard</string>
+    <string name="usb_sec_status_safe">Safe (AC / Unplugged)</string>
+    <string name="usb_sec_status_caution">USB Data Port</string>
+    <string name="usb_sec_status_alert">Active USB / HID!</string>
+    <string name="usb_sec_usb_sessions">USB-Port vs Safe AC/Wireless</string>
+    <string name="usb_sec_sessions_val">%1$d USB / %2$d AC·Qi</string>
+    <string name="usb_sec_active_peripherals">Detected USB / External HID</string>
+    <string name="usb_sec_peripherals_val">%1$d USB • %2$d HID</string>
+    <string name="usb_sec_footnote">Public USB charging ports expose D+/D- data lines (ChoiCeJacking / BadUSB). Prefer your own AC brick or a physical USB data blocker.</string>
+
+    <!-- Feature #5: Deep-Discharge Copper Dissolution Guard -->
+    <string name="copper_guard_title">Copper Dissolution Guard</string>
+    <string name="copper_risk_none">Protected</string>
+    <string name="copper_risk_low">Low</string>
+    <string name="copper_risk_moderate">Moderate</string>
+    <string name="copper_risk_high">High Risk</string>
+    <string name="copper_lowest_voltage">Lowest Recorded Voltage</string>
+    <string name="copper_below_350v" formatted="false">Time ≤3.50 V / ≤3.35 V</string>
+    <string name="copper_deep_sessions">Deep Discharge Sessions</string>
+    <string name="copper_guard_footnote">Discharging Li-ion cells below ~3.40 V dissolves anode copper foil, which can re-deposit as internal short-circuiting dendrites.</string>
+
+    <!-- Feature #6: Thermal Trap / Pillow-Charging & Cooling-Rate Diagnostic -->
+    <string name="thermal_trap_title">Thermal Trap &amp; Cooling Rate</string>
+    <string name="thermal_trap_no_heat">Cool / No Peaks</string>
+    <string name="thermal_trap_good">Good Cooling</string>
+    <string name="thermal_trap_slow">Slow Cooling</string>
+    <string name="thermal_trap_external">External Heat Trap</string>
+    <string name="thermal_trap_joule_heat">Est. Joule Self-Heat (Peak)</string>
+    <string name="thermal_trap_external_min">Low-Load Hot Trap Time</string>
+    <string name="thermal_trap_cooling_rate">Post-Load Cooling Slope</string>
+    <string name="thermal_trap_footnote">Separates I²R electrical heating from external/insulated heat (pillows, blankets, sunlight, thick cases) using post-load cooling rate.</string>
+
+    <!-- Feature #7a: Interactive Battery Swelling Self-Check & Emergency Protocol -->
+    <string name="swelling_title">Swelling Self-Check &amp; Protocol</string>
+    <string name="swelling_risk_none">No Signs</string>
+    <string name="swelling_risk_monitor">Monitor</string>
+    <string name="swelling_risk_high">Inspect Soon</string>
+    <string name="swelling_risk_critical">STOP USING</string>
+    <string name="swelling_telemetry_precursors">Telemetry precursors flagged: %1$d</string>
+    <string name="swelling_check_lift">Screen or back glass is separating / lifting</string>
+    <string name="swelling_check_wobble">Phone rocks/wobbles when laid flat on a table</string>
+    <string name="swelling_check_odor">Sweet, fruity, or sharp chemical solvent smell</string>
+    <string name="swelling_check_hiss">Faint hissing, crackling, or popping sound</string>
+    <string name="swelling_check_idle_hot">Phone feels hot even while idle and unplugged</string>
+    <string name="swelling_emergency_protocol">EMERGENCY: Unplug immediately and power off. Do NOT puncture, press, recharge, or discard in household trash. Place on a non-flammable surface away from bedding and take to certified e-waste / repair.</string>
+
+    <!-- Feature #7b: Offline Privacy & Database Integrity Audit -->
+    <string name="privacy_audit_title">Offline Privacy &amp; Integrity Audit</string>
+    <string name="privacy_audit_internet">INTERNET Permission</string>
+    <string name="privacy_audit_cloud_backup">Cloud Auto-Backup</string>
+    <string name="privacy_audit_sqlite">SQLite PRAGMA quick_check</string>
+    <string name="audit_verified_offline" formatted="false">ABSENT (100% Offline)</string>
+    <string name="audit_local_only">Disabled (Local Only)</string>
+    <string name="audit_warning">Check Required</string>
+    <string name="privacy_audit_sha256_note">Shared Markdown diagnostic reports include a tamper-evident SHA-256 digest and support optional device redaction in Settings.</string>
+
+    <!-- Feature #8: Differential Voltage Analysis (dV/dQ DVA) -->
+    <string name="dvdq_title">dV/dQ Differential Voltage (DVA)</string>
+    <string name="dvdq_mode_healthy">Balanced / Healthy</string>
+    <string name="dvdq_mode_lli">LLI (SEI Dominant)</string>
+    <string name="dvdq_mode_lam">LAM (Active Material)</string>
+    <string name="dvdq_mode_mixed">Mixed LLI + LAM</string>
+    <string name="dvdq_primary_peak">Primary Staging Peak</string>
+    <string name="dvdq_peak_val">%1$d%% SoC • %2$.1f mV/100mAh</string>
+    <string name="dvdq_insufficient_hint">Record a steady charging session with Coulomb counter data to trace electrode phase-transition dV/dQ peaks.</string>
+    <string name="dvdq_footnote">Pairs IR-compensated dV/dQ peaks with SEI &amp; impedance indicators to distinguish Loss of Lithium Inventory (LLI) vs Loss of Active Material (LAM).</string>
+
+    <!-- Feature #9: Temp-Compensated Internal Resistance (25°C) -->
+    <string name="ri25_title" formatted="false">Temp-Compensated Rᵢ (25°C)</string>
+    <string name="ri_trend_stable">Stable</string>
+    <string name="ri_trend_rising">Rising</string>
+    <string name="ri_trend_accelerating">Accelerating</string>
+    <string name="ri25_normalized" formatted="false">Normalized Rᵢ @ 25°C</string>
+    <string name="ri25_raw_vs_temp">Raw Median @ Avg Temp</string>
+    <string name="ri25_growth_trend">Impedance Trend (Early→Recent)</string>
+    <string name="ri25_insufficient_hint">Needs ≥3 current-step transitions (≥350 mA) to normalize internal resistance to 25°C via Arrhenius scaling.</string>
+    <string name="ri25_footnote">Removes weather/heating distortion so cold-day impedance spikes are not mistaken for permanent cell degradation.</string>
+
+    <!-- Feature #10: OCV Voltage Hysteresis & Relaxation -->
+    <string name="hyst_title">OCV Hysteresis &amp; Relaxation</string>
+    <string name="hyst_low">Low Polarization</string>
+    <string name="hyst_normal">Normal</string>
+    <string name="hyst_elevated">Elevated</string>
+    <string name="hyst_mean_gap">Charge vs Discharge OCV Gap</string>
+    <string name="hyst_relaxation_drop">Post-Charge Relaxation Drop</string>
+    <string name="hyst_insufficient_hint" formatted="false">Log both charging and discharging across matching 20–80% SoC bins to measure OCV path hysteresis and post-charge relaxation.</string>
+    <string name="hyst_footnote">Wider charge–discharge OCV hysteresis and deep post-charge relaxation drops reflect growing electrode diffusion polarization.</string>
+
+    <!-- Feature #11: Cold Shutdown Margin & Peukert Effective Capacity -->
+    <string name="peukert_title">Shutdown Margin &amp; Peukert Capacity</string>
+    <string name="shutdown_risk_safe">Safe Margin</string>
+    <string name="shutdown_risk_caution">Low Margin</string>
+    <string name="shutdown_risk_high">Shutdown Risk</string>
+    <string name="peukert_shutdown_margin">2.5 A Burst Margin (&gt;3.30 V)</string>
+    <string name="peukert_cold_zero_risk">Cold Weather Risk (%1$s)</string>
+    <string name="peukert_effective_cap">Peukert Effective Capacity</string>
+    <string name="peukert_footnote">Predicts sudden cold/burst shutdowns from V − I·Rᵢ(T) and applies Peukert\'s Law to show real usable capacity under high current.</string>
+
+    <!-- Feature #12: Week-over-Week Longitudinal Trend Comparator -->
+    <string name="wow_title">This Week vs Last Week</string>
+    <string name="wow_improving">Improving</string>
+    <string name="wow_stable">Stable</string>
+    <string name="wow_regressing">Regressing</string>
+    <string name="wow_insufficient_hint">Keep logging for 8+ days to compare this week\'s drain, standby, and thermal trend against the previous 7 days.</string>
+    <string name="wow_active_drain">Active Drain Rate</string>
+    <string name="wow_idle_drain">Idle Standby Drain</string>
+    <string name="wow_avg_temp">Average Temperature</string>
+    <string name="wow_wear_cycles">7-Day Chemical Wear Cycles</string>
+
+    <!-- Feature #13: Session Anomaly & Parasitic Drain Spike Auditor -->
+    <string name="anomaly_title">Rogue Session Anomaly Auditor</string>
+    <plurals name="anomaly_count">
+        <item quantity="one">%1$d anomaly</item>
+        <item quantity="other">%1$d anomalies</item>
+    </plurals>
+    <string name="anomaly_none_badge">All Normal</string>
+    <string name="anomaly_clean_hint">No statistically abnormal drain or heat outlier sessions detected against your personal baseline.</string>
+    <string name="anomaly_kind_active">Heavy Active Drain</string>
+    <string name="anomaly_kind_idle">Parasitic Idle Drain</string>
+    <string name="anomaly_kind_thermal">Thermal Spike Session</string>
+
+    <!-- Feature #14: Daily Energy Budget & Bedtime Pace Tracker -->
+    <string name="daily_budget_title">Daily Energy Budget (→ %1$02d:00)</string>
+    <string name="budget_status_charging">Charging</string>
+    <string name="budget_status_on_track">On Track</string>
+    <string name="budget_status_tight">Tight</string>
+    <string name="budget_status_over">Over Budget</string>
+    <string name="daily_budget_safe_pace">Safe Hourly Burn Budget</string>
+    <string name="daily_budget_projected">Projected Level at %1$02d:00</string>
+    <string name="daily_budget_trim_hint">Trim drain by ~%1$.1f %%/h or enable Battery Saver to finish with ≥%2$d%% reserve.</string>
+    <string name="setting_daily_budget_bedtime">Daily Budget Bedtime Target</string>
+
+    <!-- Feature #15: Adaptive Smart-Charging Target & Cooling-Break -->
+    <string name="adaptive_cap_title">Adaptive Daily Charge Cap</string>
+    <string name="adaptive_cap_wear_saved" formatted="false">Est. Wear Reduction vs 100%</string>
+    <string name="adaptive_cap_daily_usage">7-Day Daily Consumption</string>
+    <string name="adaptive_cap_cooling_break">Hot charging (%2$s): pause ~%1$d min or remove case to cool down and halve SEI wear.</string>
+    <string name="adaptive_cap_footnote">Based on your measured daily drain, capping at %1$d%% keeps a comfortable reserve while cutting cathode voltage stress.</string>
+
+    <!-- Feature #16: Per-Session Health Outlier Exclusion -->
+    <string name="session_exclude_health_title">Exclude from Battery Health</string>
+    <string name="session_exclude_health_desc">Skip this charging session in multi-session capacity estimates (useful for partial glitches or interrupted calibration runs).</string>
+    <plurals name="health_excluded_sessions_note">
+        <item quantity="one">%1$d outlier charging session excluded manually</item>
+        <item quantity="other">%1$d outlier charging sessions excluded manually</item>
+    </plurals>
+
+    <!-- Feature #17: Interactive Power-Saving What-If Optimizer -->
+    <string name="opt_sim_subtitle">Toggle real power levers to simulate extra Screen-On Time and annual cycle savings:</string>
+    <string name="opt_sim_60hz">60 Hz Refresh</string>
+    <string name="opt_sim_brightness" formatted="false">-30% Brightness</string>
+    <string name="opt_sim_4g">4G / LTE vs 5G</string>
+    <string name="opt_sim_oled">OLED Pure Black</string>
+    <string name="opt_sim_battery_saver">Battery Saver</string>
+    <string name="opt_sim_wakelocks">Fix Night Wakelocks</string>
+    <string name="opt_sim_projected_sot" formatted="false">Projected SoT (80% span)</string>
+    <string name="opt_sim_drain_reduction">Active Drain Reduction</string>
+    <string name="opt_sim_daily_mah_saved">Estimated Daily Savings</string>
+    <string name="opt_sim_annual_cycles_saved">Annual Wear Cycles Saved</string>
+
+    <!-- Feature #18: Grid-to-Battery Charging Efficiency & CO2 Tracker -->
+    <string name="charge_eff_title">Wall Efficiency &amp; CO₂ Footprint</string>
+    <string name="charge_eff_empty_hint">Complete charging sessions to audit wall-socket conversion loss, wasted heat, and projected CO₂ footprint.</string>
+    <string name="charge_eff_wall_vs_cell">Est. Wall Input → Cell Stored</string>
+    <string name="charge_eff_wasted_heat">Conversion Heat Loss</string>
+    <string name="charge_eff_annual_co2">Projected Annual Grid CO₂</string>
+    <string name="charge_eff_wired_savings">Switching wireless charges to wired USB-PD would save ~%1$.1f kWh/yr (%2$s).</string>
+
+    <!-- v4.0 Live Dashboard Safety Banner, Alerts & Settings -->
+    <string name="live_safety_usb_caution_title">USB Data-Capable Port Detected</string>
+    <string name="live_safety_usb_caution_body">Charging over a USB data port. If this is a public kiosk, switch to an AC wall adapter or USB data blocker.</string>
+    <string name="live_safety_usb_host_title">Active USB Host / External HID Detected!</string>
+    <string name="live_safety_usb_host_body">Detected %1$d USB host/device &amp; %2$d external HID input while charging. Unplug immediately if you are on a public charger.</string>
+    <string name="live_safety_unstable_charger_title">Unstable Charger / Voltage Anomaly!</string>
+    <string name="live_safety_unstable_charger_body">Severe current ripple or over-voltage detected while charging. Inspect or swap your cable and charger.</string>
+    <string name="live_safety_shutdown_title">Low Voltage Shutdown Risk</string>
+    <string name="live_safety_shutdown_body">Predicted 2.5 A burst margin is only %1$d mV above 3.30 V cutoff. Plug in soon or warm the device.</string>
+
+    <string name="setting_unstable_charger_alert">Unstable Charger &amp; Cable Guard</string>
+    <string name="setting_unstable_charger_desc" formatted="false">Alert on charging over-voltage (≥4.55 V) or severe CC current oscillation/ripple</string>
+    <string name="setting_usb_security_alert">USB Data-Port Security Guard</string>
+    <string name="setting_usb_security_desc">Warn when plugged into data-capable USB ports or if an external HID / USB host appears</string>
+    <string name="setting_deep_discharge_alert">Deep-Discharge Voltage Guard (≤3.40 V)</string>
+    <string name="setting_deep_discharge_desc">Protect against anode copper dissolution when unplugged voltage drops to ≤3.40 V</string>
+    <string name="setting_redact_device_reports">Redact Device Model in Shared Reports</string>
+    <string name="setting_redact_device_reports_desc">Hide phone manufacturer &amp; model name when exporting Markdown diagnostic reports</string>
+
+    <string name="alert_unstable_charger_title">Unstable charger or cable detected</string>
+    <string name="alert_unstable_charger_body">Abnormal current oscillation or high voltage (%1$s) while charging. Check your USB-C cable and charger.</string>
+    <string name="alert_usb_security_title">Charging on USB data port</string>
+    <string name="alert_usb_security_body">Ensure this computer/port is trusted. Avoid public USB kiosks without a data blocker.</string>
+    <string name="alert_usb_security_host_title">USB Host / HID active while charging!</string>
+    <string name="alert_usb_security_host_body">An active USB host or external HID input was detected while plugged into USB. Unplug if untrusted.</string>
+    <string name="alert_deep_discharge_title">Low cell voltage (%1$s) — plug in soon</string>
+    <string name="alert_deep_discharge_body">Battery at %1$d%% reached the deep-discharge floor. Recharge promptly to prevent copper dissolution.</string>
+
+    <string name="opt_rec_unstable_charger_title">Inspect unstable charger or USB-C cable</string>
+    <string name="opt_rec_unstable_charger_desc">Detected %1$.0f%% charging current ripple and %2$d disconnect-flap loop(s). Test with another cable.</string>
+    <string name="opt_rec_copper_title">Avoid deep low-voltage discharges</string>
+    <string name="opt_rec_copper_desc">Cell reached %1$d mV. Recharging above 15–20%% protects the anode from copper dissolution.</string>
+    <string name="opt_rec_micro_short_title">Review abnormal deep-sleep self-discharge</string>
+    <string name="opt_rec_micro_short_desc">Median drain was %1$.2f%%/h even with ≥85%% CPU Deep Sleep. Open Safety Shield to inspect.</string>
+    <string name="opt_rec_thermal_trap_title">Avoid insulated / pillow heat traps</string>
+    <string name="opt_rec_thermal_trap_desc">Logged %1$d min of high temperature under low load. Charge on a hard, ventilated surface.</string>
 </resources>

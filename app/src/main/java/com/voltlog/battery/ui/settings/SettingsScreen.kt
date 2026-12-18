@@ -729,6 +729,42 @@ fun SettingsScreen(
                     )
 
                     AlertSwitchRow(
+                        title = stringResource(R.string.setting_unstable_charger_alert),
+                        subtitle = stringResource(R.string.setting_unstable_charger_desc),
+                        checked = state.settings.unstableChargerAlertEnabled,
+                        onCheckedChange = { viewModel.setUnstableChargerAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_usb_security_alert),
+                        subtitle = stringResource(R.string.setting_usb_security_desc),
+                        checked = state.settings.usbSecurityAlertEnabled,
+                        onCheckedChange = { viewModel.setUsbSecurityAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_deep_discharge_alert),
+                        subtitle = stringResource(R.string.setting_deep_discharge_desc),
+                        checked = state.settings.deepDischargeAlertEnabled,
+                        onCheckedChange = { viewModel.setDeepDischargeAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
                         title = stringResource(R.string.setting_quiet_hours),
                         subtitle = stringResource(R.string.setting_quiet_hours_desc),
                         checked = state.settings.quietHoursEnabled,
@@ -1046,6 +1082,13 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_redact_device_reports),
+                        subtitle = stringResource(R.string.setting_redact_device_reports_desc),
+                        checked = state.settings.redactDeviceInReports,
+                        onCheckedChange = { viewModel.setRedactDeviceInReports(it) }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = { viewModel.exportDiagnosticReport(context) },
                         enabled = !state.isExporting && !state.isImporting,
@@ -1193,6 +1236,29 @@ fun SettingsScreen(
                                 selected = state.settings.longevityGoalPercent == goal,
                                 onClick = { viewModel.setLongevityGoalPercent(goal) },
                                 label = { Text("$goal%") }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    Text(
+                        text = stringResource(R.string.setting_daily_budget_bedtime),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(21, 22, 23).forEach { hr ->
+                            FilterChip(
+                                selected = state.settings.dailyBudgetTargetHour == hr,
+                                onClick = { viewModel.setDailyBudgetTargetHour(hr) },
+                                label = { Text(String.format(java.util.Locale.US, "%02d:00", hr)) }
                             )
                         }
                     }
@@ -1593,6 +1659,35 @@ fun SettingsScreen(
                         color = semantic.charging
                     )
                     Spacer(modifier = Modifier.height(12.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            val hubIntent = Intent("com.loghub.suite.ACTION_CHECK_UPDATES").apply {
+                                putExtra("extra_package_id", context.packageName)
+                                putExtra("extra_auto_check", true)
+                            }
+                            val launched = runCatching {
+                                if (hubIntent.resolveActivity(context.packageManager) != null) {
+                                    context.startActivity(hubIntent)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }.getOrDefault(false)
+                            if (!launched && !OemBatteryGuide.openExternalUrl(context, "https://github.com/viktors1982/LogHub/releases")) {
+                                coroutineScope.launch { snackbarHostState.showSnackbar(openLinkFailedMsg) }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.about_check_updates_loghub))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { showPrivacyDialog = true },
                         modifier = Modifier.fillMaxWidth()

@@ -45,7 +45,8 @@ data class PrivilegedBatteryInfo(
 class BatteryHardwareReader(
     private val context: Context,
     private val networkTypeMonitor: NetworkTypeMonitor? = null,
-    private val displayTelemetryReader: DisplayTelemetryReader? = null
+    private val displayTelemetryReader: DisplayTelemetryReader? = null,
+    private val usbSecurityMonitor: UsbSecurityMonitor? = null
 ) {
 
     private val batteryManager: BatteryManager =
@@ -179,6 +180,12 @@ class BatteryHardwareReader(
             null
         }
 
+        val usbSecurity = if (plugType == PlugType.USB || plugType == PlugType.DOCK) {
+            usbSecurityMonitor?.readSnapshot() ?: UsbHardwareSecuritySnapshot()
+        } else {
+            UsbHardwareSecuritySnapshot()
+        }
+
         return LiveBatteryReading(
             timestampMs = nowWallMs,
             elapsedRealtimeMs = elapsedRealtimeMs,
@@ -212,7 +219,9 @@ class BatteryHardwareReader(
             maxChargingVoltageUv = maxChargingVoltageUv,
             osChargeTimeRemainingMs = osChargeTimeRemainingMs,
             isDeviceIdleMode = isDeviceIdleMode,
-            isDeviceLightIdleMode = isDeviceLightIdleMode
+            isDeviceLightIdleMode = isDeviceLightIdleMode,
+            usbConnectedHostOrDeviceCount = usbSecurity.connectedUsbHostOrDeviceCount,
+            externalHidInputCount = usbSecurity.externalHidInputCount
         )
     }
 

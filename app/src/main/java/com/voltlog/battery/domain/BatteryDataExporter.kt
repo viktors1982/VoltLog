@@ -34,7 +34,7 @@ object BatteryDataExporter {
         "session_id,mode,plug_type,is_active,start_iso,end_iso,duration_sec,awake_sec," +
             "deep_sleep_sec,deep_sleep_pct,start_level_pct,end_level_pct,level_delta_pct," +
             "charge_delta_mah,rate_pct_per_hour,avg_current_ma,peak_abs_current_ma," +
-            "avg_power_w,peak_abs_power_w,avg_temp_c,max_temp_c,min_voltage_mv,max_voltage_mv,sample_count,tag,note"
+            "avg_power_w,peak_abs_power_w,avg_temp_c,max_temp_c,min_voltage_mv,max_voltage_mv,sample_count,tag,note,exclude_from_health"
 
     private const val BENCHMARKS_CSV_HEADER =
         "benchmark_id,label,plug_type,timestamp_iso,timestamp_ms,duration_sec," +
@@ -138,7 +138,8 @@ object BatteryDataExporter {
             out.append(session.maxVoltageMv.toString()).append(',')
             out.append(session.sampleCount.toString()).append(',')
             out.append(csvField(session.tag)).append(',')
-            out.append(csvField(session.note))
+            out.append(csvField(session.note)).append(',')
+            out.append(session.excludeFromHealth.toString())
             out.append('\n')
         }
     }
@@ -416,7 +417,8 @@ object BatteryDataExporter {
         out.append("\"maxVoltageMv\":").append(session.maxVoltageMv.toString()).append(',')
         out.append("\"sampleCount\":").append(session.sampleCount.toString()).append(',')
         out.append("\"tag\":").append(jsonString(session.tag)).append(',')
-        out.append("\"note\":").append(jsonString(session.note))
+        out.append("\"note\":").append(jsonString(session.note)).append(',')
+        out.append("\"excludeFromHealth\":").append(session.excludeFromHealth.toString())
         out.append("}")
     }
 

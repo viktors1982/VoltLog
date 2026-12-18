@@ -23,12 +23,18 @@ import com.voltlog.battery.domain.BatteryLifecycleStage
 import com.voltlog.battery.domain.BenchmarkGrade
 import com.voltlog.battery.domain.CalendarAgingRisk
 import com.voltlog.battery.domain.ChargeQualityGrade
+import com.voltlog.battery.domain.ChargerSafetyGrade
 import com.voltlog.battery.domain.ChargingSpeedTier
+import com.voltlog.battery.domain.DailyBudgetStatus
 import com.voltlog.battery.domain.FuelGaugeHealth
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.OvernightGrade
 import com.voltlog.battery.domain.ResistanceCondition
+import com.voltlog.battery.domain.SafetyRiskLevel
+import com.voltlog.battery.domain.ShutdownRiskLevel
 import com.voltlog.battery.domain.SoakRiskGrade
+import com.voltlog.battery.domain.SwellingRiskLevel
+import com.voltlog.battery.domain.WeeklyTrendVerdict
 import com.voltlog.battery.ui.theme.DarkVoltLogSemanticColors
 import com.voltlog.battery.ui.theme.VoltLogSemanticColors
 import java.time.Instant
@@ -408,6 +414,72 @@ object FormatUtils {
         if (wh == null || !wh.isFinite()) return "—"
         return String.format(locale, "%.1f Wh", wh)
     }
+
+    fun formatBytesCompact(bytes: Long, locale: Locale = Locale.getDefault()): String {
+        if (bytes <= 0L) return "0 KB"
+        return when {
+            bytes >= 1_048_576L -> String.format(locale, "%.2f MB", bytes / 1_048_576.0)
+            else -> String.format(locale, "%.0f KB", (bytes / 1024.0).coerceAtLeast(1.0))
+        }
+    }
+
+    fun safetyRiskColor(
+        risk: SafetyRiskLevel,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (risk) {
+        SafetyRiskLevel.SAFE -> colors.charging
+        SafetyRiskLevel.ADVISORY -> colors.full
+        SafetyRiskLevel.ELEVATED -> colors.tempAmber
+        SafetyRiskLevel.CRITICAL -> colors.tempHotRed
+    }
+
+    fun chargerSafetyGradeColor(
+        grade: ChargerSafetyGrade,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (grade) {
+        ChargerSafetyGrade.A -> colors.charging
+        ChargerSafetyGrade.B -> colors.full
+        ChargerSafetyGrade.C -> colors.tempAmber
+        ChargerSafetyGrade.D, ChargerSafetyGrade.F -> colors.tempHotRed
+    }
+
+    fun swellingRiskColor(
+        risk: SwellingRiskLevel,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (risk) {
+        SwellingRiskLevel.NONE -> colors.charging
+        SwellingRiskLevel.MONITOR -> colors.full
+        SwellingRiskLevel.HIGH_INSPECT -> colors.tempAmber
+        SwellingRiskLevel.CRITICAL_STOP_USING -> colors.tempHotRed
+    }
+
+    fun weeklyTrendColor(
+        verdict: WeeklyTrendVerdict,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (verdict) {
+        WeeklyTrendVerdict.IMPROVING -> colors.charging
+        WeeklyTrendVerdict.STABLE, WeeklyTrendVerdict.INSUFFICIENT_DATA -> colors.full
+        WeeklyTrendVerdict.REGRESSING -> colors.tempHotRed
+    }
+
+    fun budgetStatusColor(
+        status: DailyBudgetStatus,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (status) {
+        DailyBudgetStatus.CHARGING -> colors.full
+        DailyBudgetStatus.ON_TRACK -> colors.charging
+        DailyBudgetStatus.TIGHT -> colors.tempAmber
+        DailyBudgetStatus.OVER_BUDGET -> colors.tempHotRed
+    }
+
+    fun shutdownRiskColor(
+        risk: ShutdownRiskLevel,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (risk) {
+        ShutdownRiskLevel.SAFE -> colors.charging
+        ShutdownRiskLevel.CAUTION -> colors.tempAmber
+        ShutdownRiskLevel.HIGH_SHUTDOWN_RISK -> colors.tempHotRed
+    }
 }
 
 @Composable
@@ -554,6 +626,7 @@ fun partStatusLabel(status: BatteryPartStatus): String = when (status) {
 @Composable
 fun analyticsCategoryLabel(category: AnalyticsCategory): String = when (category) {
     AnalyticsCategory.OVERVIEW -> stringResource(R.string.analytics_cat_overview)
+    AnalyticsCategory.SAFETY -> stringResource(R.string.analytics_cat_safety)
     AnalyticsCategory.HEALTH_LAB -> stringResource(R.string.analytics_cat_health_lab)
     AnalyticsCategory.DRAIN_SLEEP -> stringResource(R.string.analytics_cat_drain_sleep)
     AnalyticsCategory.CHARGING_HEAT -> stringResource(R.string.analytics_cat_charging_heat)
