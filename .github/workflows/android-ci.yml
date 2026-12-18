@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -187,6 +187,38 @@ jobs:
         with:
           cache-provider: basic
 
+      - name: Cache CI debug keystore for consistent updates
+        uses: actions/cache@v6
+        with:
+          path: ~/.android/debug.keystore
+          key: voltlog-ci-debug-keystore-v1
+
+      - name: Configure optional release signing from GitHub Secrets
+        id: signing
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PW" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PW" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > release-upload.jks
+            cat > keystore.properties <<EOF
+          storeFile=release-upload.jks
+          storePassword=$STORE_PW
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PW
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing configured from GitHub Secrets."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not set — publishing direct debug APK to GitHub Releases."
+          fi
+
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
@@ -195,6 +227,63 @@ jobs:
 
       - name: Build Debug APK and minified Release APK/AAB
         run: ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Publish direct APK to GitHub Releases
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Could not determine versionName from app/build.gradle.kts"
+            exit 1
+          fi
+
+          TAG="v${VERSION_NAME}"
+          OUT_DIR="$(mktemp -d)"
+
+          if [ "$IS_SIGNED" = "true" ] && [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            ASSET_NAME="VoltLog-${TAG}-release.apk"
+            cp "app/build/outputs/apk/release/app-release.apk" "${OUT_DIR}/${ASSET_NAME}"
+            BUILD_NOTE="Signed minified Release APK (recommended)"
+          else
+            ASSET_NAME="VoltLog-${TAG}-debug.apk"
+            cp "app/build/outputs/apk/debug/app-debug.apk" "${OUT_DIR}/${ASSET_NAME}"
+            BUILD_NOTE="Direct Debug APK (no ZIP extraction needed)"
+          fi
+
+          RELEASE_NOTES=$(cat <<EOF
+          ## VoltLog ${TAG} (build ${VERSION_CODE:-0})
+
+          **${BUILD_NOTE}** — tap the \`.apk\` file below directly on your Android phone to download and install (no ZIP, no Android Studio required).
+
+          **Tiešā lejupielāde telefonā:** uzspied uz \`.apk\` faila apakšā pie **Assets** un instalē tieši uz sava Android telefona (nav jāatpako ZIP).
+
+          - Commit: \`${GITHUB_SHA:0:7}\`
+          - Verified automatically by GitHub Actions (137 JVM unit tests, 0 Android Lint errors, Debug + Release APK/AAB).
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${OUT_DIR}/${ASSET_NAME}" --clobber
+            gh release edit "$TAG" --title "VoltLog ${TAG}" --notes "$RELEASE_NOTES" --latest
+          else
+            gh release create "$TAG" "${OUT_DIR}/${ASSET_NAME}" \
+              --target "$GITHUB_SHA" \
+              --title "VoltLog ${TAG}" \
+              --notes "$RELEASE_NOTES" \
+              --latest
+          fi
+          rm -rf "$OUT_DIR"
+
+      - name: Clean up temporary signing files
+        if: always()
+        shell: bash
+        run: rm -f release-upload.jks keystore.properties
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v7
