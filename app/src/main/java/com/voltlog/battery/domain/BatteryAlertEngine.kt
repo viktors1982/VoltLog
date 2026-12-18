@@ -4,13 +4,17 @@ import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.ThermalState
+import java.time.Instant
+import java.time.ZoneId
 
 enum class BatteryAlertType {
     CHARGE_TARGET_REACHED,  // e.g. >= 80% while charging/plugged
     LOW_BATTERY,            // e.g. <= 20% while discharging
     HIGH_TEMPERATURE,       // e.g. >= 40.0 °C
     COLD_CHARGING,          // e.g. <= 5.0 °C while charging (lithium plating risk)
-    THERMAL_THROTTLING      // PowerManager.THERMAL_STATUS_SEVERE+
+    THERMAL_THROTTLING,     // PowerManager.THERMAL_STATUS_SEVERE+
+    FULL_CHARGE_COMPLETE,   // Reached 100% / FULL_PLUGGED maintenance trickle
+    SLOW_CHARGER_DETECTED   // AC plugged < 75% SoC, sustained < 5W (faulty cable / weak brick)
 }
 
 data class AlertThresholds(
@@ -21,7 +25,13 @@ data class AlertThresholds(
     val highTempAlarmEnabled: Boolean = false,
     val highTempCelsius: Int = 40,
     val coldChargeWarningEnabled: Boolean = true,
-    val thermalThrottleAlertEnabled: Boolean = true
+    val thermalThrottleAlertEnabled: Boolean = true,
+    val fullChargeAlertEnabled: Boolean = false,
+    val slowChargerAlertEnabled: Boolean = false,
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStartHour: Int = 23,
+    val quietHoursEndHour: Int = 7,
+    val quietHoursBypassCriticalTemp: Boolean = true
 )
 
 data class BatteryAlertEvent(
@@ -31,8 +41,8 @@ data class BatteryAlertEvent(
 )
 
 /**
- * Pure domain alert engine with hysteresis and cooldown protection so transient fluctuations
- * (e.g. 79% <-> 80% or 39.8 °C <-> 40.1 °C) never spam notifications.
+ * Pure domain alert engine with hysteresis, cooldown, and Quiet Hours scheduling so transient
+ * fluctuations never spam notifications and nighttime alerts stay silent when desired.
  */
 class BatteryAlertEngine(
     private val alertCooldownMs: Long = DEFAULT_COOLDOWN_MS
@@ -51,11 +61,18 @@ class BatteryAlertEngine(
     private var coldChargingTriggered = false
     private var thermalThrottlingTriggered = false
 
+    private var fullChargeTriggered = false
+    private var slowChargerTriggered = false
+    private var consecutiveSlowChargerReadings = 0
+
     private val lastFiredElapsedMs = mutableMapOf<BatteryAlertType, Long>()
 
     fun evaluate(
         reading: LiveBatteryReading,
-        thresholds: AlertThresholds
+        thresholds: AlertThresholds,
+        localHourOfDay: Int = Instant.ofEpochMilli(reading.timestampMs)
+            .atZone(ZoneId.systemDefault())
+            .hour
     ): List<BatteryAlertEvent> = synchronized(lock) {
         val alerts = mutableListOf<BatteryAlertEvent>()
         val clockMs = reading.elapsedRealtimeMs
@@ -65,8 +82,27 @@ class BatteryAlertEngine(
         evaluateHighTemperature(reading, thresholds, clockMs, alerts)
         evaluateColdCharging(reading, thresholds, clockMs, alerts)
         evaluateThermalThrottling(reading, thresholds, clockMs, alerts)
+        evaluateFullChargeComplete(reading, thresholds, alerts)
+        evaluateSlowCharger(reading, thresholds, clockMs, alerts)
 
-        alerts
+        if (!thresholds.quietHoursEnabled) {
+            alerts
+        } else {
+            val inQuietHours = isWithinQuietHours(
+                hourOfDay = localHourOfDay,
+                startHour = thresholds.quietHoursStartHour,
+                endHour = thresholds.quietHoursEndHour
+            )
+            if (!inQuietHours) {
+                alerts
+            } else {
+                alerts.filter { event ->
+                    thresholds.quietHoursBypassCriticalTemp &&
+                        (event.type == BatteryAlertType.HIGH_TEMPERATURE ||
+                            event.type == BatteryAlertType.COLD_CHARGING)
+                }
+            }
+        }
     }
 
     fun reset() = synchronized(lock) {
@@ -78,6 +114,9 @@ class BatteryAlertEngine(
         lastHighTempCelsius = null
         coldChargingTriggered = false
         thermalThrottlingTriggered = false
+        fullChargeTriggered = false
+        slowChargerTriggered = false
+        consecutiveSlowChargerReadings = 0
         lastFiredElapsedMs.clear()
     }
 
@@ -251,6 +290,87 @@ class BatteryAlertEngine(
         }
     }
 
+    private fun evaluateFullChargeComplete(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.fullChargeAlertEnabled) {
+            fullChargeTriggered = false
+            return
+        }
+        val isPlugged = reading.plugType != PlugType.NONE
+        if (!isPlugged || reading.levelPercent <= FULL_CHARGE_RESET_PCT) {
+            fullChargeTriggered = false
+        }
+
+        val currentMa = reading.currentNowMa?.takeIf { it.isFinite() }
+        val isTrickleOrFull = isPlugged && (
+            (reading.mode == SessionMode.FULL_PLUGGED && reading.levelPercent >= 98) ||
+                (reading.levelPercent >= 100 &&
+                    currentMa != null &&
+                    currentMa in -FULL_TRICKLE_MIN_DRAIN_MA..FULL_TRICKLE_CURRENT_MA)
+            )
+
+        if (!fullChargeTriggered && isTrickleOrFull) {
+            fullChargeTriggered = true
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.FULL_CHARGE_COMPLETE,
+                    reading = reading,
+                    thresholdValue = 100
+                )
+            )
+        }
+    }
+
+    private fun evaluateSlowCharger(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        clockMs: Long,
+        out: MutableList<BatteryAlertEvent>
+    ) {
+        if (!thresholds.slowChargerAlertEnabled) {
+            slowChargerTriggered = false
+            consecutiveSlowChargerReadings = 0
+            return
+        }
+        val isAcCharging = reading.plugType == PlugType.AC && reading.mode == SessionMode.CHARGING
+        val powerW = reading.powerW?.takeIf { it.isFinite() }
+
+        if (!isAcCharging || reading.levelPercent >= SLOW_CHARGER_MAX_LEVEL_PCT ||
+            (powerW != null && powerW >= SLOW_CHARGER_RESET_W)
+        ) {
+            slowChargerTriggered = false
+            consecutiveSlowChargerReadings = 0
+            return
+        }
+
+        val isThermallyThrottled = reading.temperatureC >= 40.0 || reading.thermalState.isThrottling
+        val isUnderperforming = powerW != null && powerW in 0.2..SLOW_CHARGER_TRIGGER_W && !isThermallyThrottled
+
+        if (isUnderperforming) {
+            consecutiveSlowChargerReadings += 1
+        } else {
+            consecutiveSlowChargerReadings = 0
+        }
+
+        if (!slowChargerTriggered &&
+            consecutiveSlowChargerReadings >= SLOW_CHARGER_MIN_CONSECUTIVE_READINGS &&
+            isCooldownElapsed(BatteryAlertType.SLOW_CHARGER_DETECTED, clockMs)
+        ) {
+            slowChargerTriggered = true
+            lastFiredElapsedMs[BatteryAlertType.SLOW_CHARGER_DETECTED] = clockMs
+            out.add(
+                BatteryAlertEvent(
+                    type = BatteryAlertType.SLOW_CHARGER_DETECTED,
+                    reading = reading,
+                    thresholdValue = SLOW_CHARGER_TRIGGER_W.toInt()
+                )
+            )
+        }
+    }
+
     private fun isCooldownElapsed(type: BatteryAlertType, nowElapsedMs: Long): Boolean {
         val lastMs = lastFiredElapsedMs[type] ?: return true
         if (nowElapsedMs < lastMs) return true // Monotonic clock reset across reboot
@@ -264,5 +384,29 @@ class BatteryAlertEngine(
         const val TEMP_HYSTERESIS_C = 2.0
         const val COLD_CHARGE_TRIGGER_C = 5.0
         const val COLD_CHARGE_RESET_C = 8.0
+        const val FULL_CHARGE_RESET_PCT = 95
+        const val FULL_TRICKLE_CURRENT_MA = 80.0
+        const val FULL_TRICKLE_MIN_DRAIN_MA = 25.0
+        const val SLOW_CHARGER_MAX_LEVEL_PCT = 75
+        const val SLOW_CHARGER_TRIGGER_W = 5.0
+        const val SLOW_CHARGER_RESET_W = 7.0
+        const val SLOW_CHARGER_MIN_CONSECUTIVE_READINGS = 3
+
+        /**
+         * Returns true if [hourOfDay] (0..23) falls inside [startHour, endHour).
+         * Supports overnight wraparound (e.g. start=23, end=7) as well as daytime windows (e.g. 9..17).
+         * Equal start and end means quiet hours are inactive (empty window).
+         */
+        fun isWithinQuietHours(hourOfDay: Int, startHour: Int, endHour: Int): Boolean {
+            val h = hourOfDay.coerceIn(0, 23)
+            val start = startHour.coerceIn(0, 23)
+            val end = endHour.coerceIn(0, 23)
+            if (start == end) return false
+            return if (start < end) {
+                h in start until end
+            } else {
+                h >= start || h < end
+            }
+        }
     }
 }

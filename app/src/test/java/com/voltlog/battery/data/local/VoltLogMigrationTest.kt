@@ -241,6 +241,83 @@ class VoltLogMigrationTest {
         }
     }
 
+    @Test
+    fun migration1To2To3To4_chainedMigrationPreservesDataAndAddsNoteAndTagColumns() {
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            createV1Schema(conn)
+
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    INSERT INTO `battery_sessions` (
+                        `mode`, `plugType`, `isActive`, `startTimeMs`, `endTimeMs`,
+                        `startElapsedRealtimeMs`, `endElapsedRealtimeMs`, `startUptimeMs`, `endUptimeMs`,
+                        `startLevel`, `endLevel`, `startChargeCounterUah`, `endChargeCounterUah`,
+                        `avgCurrentMa`, `peakAbsCurrentMa`, `avgPowerW`, `peakAbsPowerW`,
+                        `avgTempC`, `maxTempC`, `minVoltageMv`, `maxVoltageMv`,
+                        `sampleCount`, `currentSampleCount`, `powerSampleCount`
+                    ) VALUES (
+                        'DISCHARGING_ACTIVE', 'NONE', 0, 1750000000000, 1750003600000,
+                        1000, 3601000, 1000, 3601000,
+                        85, 72, 4420000, 3744000,
+                        -650.0, 1400.0, -2.5, 5.4,
+                        33.0, 36.5, 3850, 4120,
+                        120, 120, 120
+                    )
+                    """.trimIndent()
+                )
+            }
+
+            val supportDb = createSupportDbProxy(conn)
+            VoltLogDatabase.MIGRATION_1_2.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_2_3.migrate(supportDb)
+            VoltLogDatabase.MIGRATION_3_4.migrate(supportDb)
+            // Idempotent replay must not fail
+            VoltLogDatabase.MIGRATION_3_4.migrate(supportDb)
+
+            var foundNote = false
+            var foundTag = false
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info(`battery_sessions`)").use { rs ->
+                    while (rs.next()) {
+                        when (rs.getString("name")) {
+                            "note" -> {
+                                foundNote = true
+                                assertEquals("TEXT", rs.getString("type"))
+                                assertEquals(1, rs.getInt("notnull"))
+                                assertEquals("''", rs.getString("dflt_value"))
+                            }
+                            "tag" -> {
+                                foundTag = true
+                                assertEquals("TEXT", rs.getString("type"))
+                                assertEquals(1, rs.getInt("notnull"))
+                                assertEquals("''", rs.getString("dflt_value"))
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue("Expected note column on battery_sessions", foundNote)
+            assertTrue("Expected tag column on battery_sessions", foundTag)
+
+            // Existing row preserved with empty defaults and supports updating annotation
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT startLevel, note, tag FROM `battery_sessions` WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(85, rs.getInt(1))
+                    assertEquals("", rs.getString(2))
+                    assertEquals("", rs.getString(3))
+                }
+                stmt.execute("UPDATE `battery_sessions` SET note = 'Pixel 45W test', tag = 'FAST_CHARGE' WHERE id = 1")
+                stmt.executeQuery("SELECT note, tag FROM `battery_sessions` WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("Pixel 45W test", rs.getString(1))
+                    assertEquals("FAST_CHARGE", rs.getString(2))
+                }
+            }
+        }
+    }
+
     private fun createV1Schema(conn: Connection) {
         conn.createStatement().use { stmt ->
             stmt.execute(

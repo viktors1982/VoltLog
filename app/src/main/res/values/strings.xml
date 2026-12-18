@@ -434,4 +434,196 @@
     <string name="about_send_feedback">Report Issue / Feedback</string>
     <string name="action_open_link_failed">No app available to open this link.</string>
     <string name="chart_clear_selection">Clear</string>
+
+    <!-- v2.2 Feature 1: Charging Protocol & Power Tier Classifier -->
+    <string name="charge_tier_ultra_fast_pd">USB-PD PPS Ultra-Fast</string>
+    <string name="charge_tier_fast_pd">Fast USB-PD</string>
+    <string name="charge_tier_standard_ac">Standard AC</string>
+    <string name="charge_tier_fast_wireless">Qi2 / Fast Wireless</string>
+    <string name="charge_tier_standard_wireless">Standard Wireless</string>
+    <string name="charge_tier_usb_slow">Slow USB / PC Port</string>
+    <string name="charge_tier_cv_taper" formatted="false">CV Taper (&gt;80%)</string>
+    <string name="charge_tier_trickle_hold">Trickle / Bypass Hold</string>
+    <string name="charge_tier_slow_cable_warning">Slow AC Cable Warning</string>
+    <string name="charge_tier_cable_hint" formatted="false">Low AC charging wattage detected below 75%. Try another USB-C cable or charger brick.</string>
+
+    <!-- v2.2 Feature 2: Thermal Exposure & Safety Score -->
+    <string name="section_thermal_exposure">Thermal Exposure &amp; Safety</string>
+    <string name="thermal_safety_score_label">Thermal Score</string>
+    <string name="thermal_zone_cool">Cool (&lt;%1$s)</string>
+    <string name="thermal_zone_optimal">Optimal (%1$s–%2$s)</string>
+    <string name="thermal_zone_warm">Warm (%1$s–%2$s)</string>
+    <string name="thermal_zone_hot">Hot (≥%1$s)</string>
+    <string name="thermal_hot_breakdown">High heat: Charging %1$s • Active %2$s</string>
+    <string name="thermal_exposure_empty">Not enough temperature samples in this range yet.</string>
+    <string name="thermal_avg_peak_format">Avg %1$s • Peak %2$s</string>
+
+    <!-- v2.2 Feature 3: 7-Day Daily Battery Breakdown -->
+    <string name="section_weekly_breakdown">7-Day Daily SoT &amp; Charge</string>
+    <string name="weekly_avg_sot">Avg SoT: %1$s</string>
+    <string name="weekly_total_charge">7d Charge Added: +%1$d%%</string>
+    <string name="weekly_day_detail_format">%1$s • SoT %2$s • Idle %3$s • +%4$d%%</string>
+    <string name="weekly_breakdown_empty">Log at least one day of usage to view your 7-day daily SoT bars.</string>
+
+    <!-- v2.2 Feature 4: Internal Resistance & Voltage Sag -->
+    <string name="health_internal_resistance">Internal Resistance</string>
+    <plurals name="health_voltage_sag_format">
+        <item quantity="one">%1$d mΩ (%2$d mV/A sag • %3$d pair)</item>
+        <item quantity="other">%1$d mΩ (%2$d mV/A sag • %3$d pairs)</item>
+    </plurals>
+    <string name="resistance_healthy">Healthy Cell</string>
+    <string name="resistance_normal">Normal</string>
+    <string name="resistance_aged">Aged Cell</string>
+    <string name="resistance_degraded">High Impedance</string>
+
+    <!-- v2.2 Feature 5: Smart Anomaly & Vampire-Drain Insights -->
+    <string name="section_smart_insights">Smart Battery Insights</string>
+    <string name="insight_vampire_title">Overnight Vampire Drain Detected</string>
+    <string name="insight_vampire_desc">Standby drained %1$.2f%%/h (Deep Sleep %2$s). Check rogue background apps or 5G weak signal.</string>
+    <string name="insight_spike_title">Active Drain Spike (+%1$.0f%%)</string>
+    <string name="insight_spike_desc">Last 24h active drain reached %1$.1f%%/h — noticeably higher than your 7-day baseline.</string>
+    <string name="insight_hot_charge_title">Hot Charging Stress (%1$s)</string>
+    <string name="insight_hot_charge_desc">Charging exceeded 40°C / 104°F. Avoid heavy gaming or thick cases while fast charging.</string>
+    <string name="insight_slow_cable_title">Underperforming AC Cable (%1$.1f W)</string>
+    <string name="insight_slow_cable_desc" formatted="false">A recent AC charging session stayed unusually slow below 75%. Test your cable with Charger Benchmark.</string>
+    <string name="insight_high_wear_title" formatted="false">Frequent 100% Top-Offs</string>
+    <plurals name="insight_high_wear_desc">
+        <item quantity="one">%1$d of your last %2$d charge reached 100%%. Stopping near 80%% reduces Li-ion chemical wear by ~3×.</item>
+        <item quantity="other">%1$d of your last %2$d charges reached 100%%. Stopping near 80%% reduces Li-ion chemical wear by ~3×.</item>
+    </plurals>
+    <string name="insight_healthy_streak_title">Battery Telemetry Looks Healthy</string>
+    <string name="insight_healthy_streak_desc">No abnormal drain spikes, wakelock drains, or overheating charging sessions detected.</string>
+
+    <!-- v2.2 Feature 6: Electricity Cost & CO2 Tracker -->
+    <string name="section_energy_cost">Energy, Cost &amp; CO₂</string>
+    <string name="energy_battery_delivered">Battery Energy Added</string>
+    <string name="energy_wall_consumed">Wall AC Energy (est.)</string>
+    <string name="energy_cost_label">Electricity Cost</string>
+    <string name="energy_yearly_projection">Projected Annual Cost</string>
+    <string name="energy_yearly_kwh_format">%1$.1f kWh/yr</string>
+    <string name="energy_co2_label">Estimated CO₂ Footprint</string>
+    <string name="energy_empty">Complete at least one charging session to track kWh, cost, and CO₂.</string>
+    <string name="section_energy_longevity_prefs">Energy Tariff &amp; Longevity Goal</string>
+    <string name="setting_currency">Currency</string>
+    <string name="setting_electricity_price">Electricity Price (per kWh)</string>
+    <string name="setting_longevity_goal">Healthy Charge Limit Goal</string>
+
+    <!-- v2.2 Feature 7: Quiet Hours & New Smart Alerts -->
+    <string name="setting_full_charge_alert">Full Charge / Trickle Complete Alert</string>
+    <string name="setting_full_charge_alert_desc" formatted="false">Notify when battery reaches 100% and drops to maintenance trickle current.</string>
+    <string name="setting_slow_charger_alert">Slow AC Charger / Bad Cable Alert</string>
+    <string name="setting_slow_charger_alert_desc" formatted="false">Warn if AC charging stays below 5W while battery is under 75%.</string>
+    <string name="setting_quiet_hours">Quiet Hours (Mute Night Alerts)</string>
+    <string name="setting_quiet_hours_desc">Silences non-critical battery alerts during your chosen sleep window.</string>
+    <string name="setting_quiet_hours_start">Start Hour</string>
+    <string name="setting_quiet_hours_end">End Hour</string>
+    <string name="setting_quiet_hours_bypass_temp">Allow critical temperature alerts</string>
+    <string name="setting_quiet_hours_bypass_temp_desc">Always deliver High Temperature and Cold Charging safety warnings even during Quiet Hours.</string>
+    <string name="alert_full_charge_title">Battery fully charged (100%)</string>
+    <string name="alert_full_charge_body">Charging reached maintenance trickle. You can safely unplug your charger now.</string>
+    <string name="alert_slow_charger_title">Slow AC charging detected (%1$s)</string>
+    <string name="alert_slow_charger_body" formatted="false">Your AC charger is delivering unusually low power below 75%. Check your USB-C cable or adapter.</string>
+
+    <!-- v2.2 Feature 8: Longevity Coach & 80% Habit Streak -->
+    <string name="section_longevity_coach">Battery Longevity Coach</string>
+    <string name="longevity_goal_badge">Goal ≤ %1$d%%</string>
+    <string name="longevity_current_streak">Current Healthy Streak</string>
+    <string name="longevity_best_streak">Best Streak</string>
+    <string name="longevity_compliance">Goal Compliance</string>
+    <string name="longevity_wear_saved" formatted="false">30d Wear Saved vs 100%</string>
+    <string name="longevity_projected_80" formatted="false">Projected Time to 80% Health</string>
+    <string name="longevity_already_below_80" formatted="false">Already ≤ 80%</string>
+    <plurals name="longevity_streak_value">
+        <item quantity="one">%1$d charge</item>
+        <item quantity="other">%1$d charges</item>
+    </plurals>
+    <plurals name="longevity_months_value">
+        <item quantity="one">~%1$d month</item>
+        <item quantity="other">~%1$d months</item>
+    </plurals>
+    <string name="longevity_empty" formatted="false">Complete charging sessions (≥10% gain) to start your healthy charging streak.</string>
+
+    <!-- v2.2 Feature 9: Session Notes, Tags, Search & Side-by-Side Compare -->
+    <string name="sessions_search_hint">Search notes, tags, or plug…</string>
+    <string name="sessions_compare_toggle">Compare</string>
+    <string name="sessions_compare_cancel">Cancel Compare</string>
+    <string name="sessions_compare_pick_hint">Select 2 sessions to compare (%1$d/2)</string>
+    <string name="sessions_compare_run">Compare A vs B</string>
+    <string name="sessions_compare_title">Session A vs B Comparison</string>
+    <string name="sessions_compare_session_a">Session A</string>
+    <string name="sessions_compare_session_b">Session B</string>
+    <string name="sessions_compare_delta">Delta (B − A)</string>
+    <string name="session_annotation_title">Note &amp; Tag</string>
+    <string name="session_note_placeholder">Add note (e.g. Anker 45W cable, Genshin 60fps…)</string>
+    <string name="session_annotation_saved">Session note saved.</string>
+    <string name="tag_none">None</string>
+    <string name="tag_gaming">Gaming</string>
+    <string name="tag_navigation">Navigation</string>
+    <string name="tag_camera">Camera</string>
+    <string name="tag_fast_charge">Fast Charge</string>
+    <string name="tag_overnight">Overnight</string>
+    <string name="tag_travel">Travel</string>
+    <string name="tag_work">Work</string>
+
+    <!-- v2.2 Feature 10: Offline JSON Backup Import & Restore -->
+    <string name="import_json_button">Import JSON Backup</string>
+    <string name="import_in_progress">Importing backup…</string>
+    <string name="import_success_summary">Restored %1$s, %2$s, %3$s (%4$s).</string>
+    <plurals name="import_sessions_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="import_samples_count">
+        <item quantity="one">%1$d sample</item>
+        <item quantity="other">%1$d samples</item>
+    </plurals>
+    <plurals name="import_benchmarks_count">
+        <item quantity="one">%1$d benchmark</item>
+        <item quantity="other">%1$d benchmarks</item>
+    </plurals>
+    <plurals name="import_skipped_count">
+        <item quantity="one">%1$d duplicate skipped</item>
+        <item quantity="other">%1$d duplicates skipped</item>
+    </plurals>
+    <string name="import_error_prefix">Import failed</string>
+
+    <!-- v2.2 Feature 11: Interactive Runtime & Charge Calculator -->
+    <string name="calc_title">Runtime &amp; Charge Simulator</string>
+    <string name="calc_open_button">Simulator</string>
+    <string name="calc_tab_discharge">Discharge Runtime</string>
+    <string name="calc_tab_charge">Charge Duration</string>
+    <string name="calc_start_level">Starting Level: %1$d%%</string>
+    <string name="calc_target_level">Target Level: %1$d%%</string>
+    <string name="calc_power_draw">Power Draw: %1$.1f W (≈ %2$d mA)</string>
+    <string name="calc_charger_power">Charger Power: %1$.0f W</string>
+    <string name="calc_preset_idle">Idle (0.4W)</string>
+    <string name="calc_preset_wifi">Wi-Fi (2.2W)</string>
+    <string name="calc_preset_5g">5G Video (3.8W)</string>
+    <string name="calc_preset_gaming">Gaming (6.5W)</string>
+    <string name="calc_result_to_empty">Time to 0%</string>
+    <string name="calc_result_to_20">Time to 20%</string>
+    <string name="calc_result_drain_rate">Estimated Rate</string>
+    <string name="calc_result_total_charge">Estimated Charge Time</string>
+    <string name="calc_result_cc_cv_split">CC Fast: %1$s • CV Taper: %2$s</string>
+    <string name="calc_result_energy_added">Energy Added</string>
+    <string name="calc_finish_at">Estimated finish: %1$s</string>
+
+    <!-- v2.2 Feature 12: Floating HUD Metric Modes, Size & App Shortcuts -->
+    <string name="setting_hud_metric_mode">HUD Display Format</string>
+    <string name="hud_mode_power_temp">W • Temp • %</string>
+    <string name="hud_mode_current_volt">mA • V • %</string>
+    <string name="hud_mode_compact_watts">Compact W • Temp</string>
+    <string name="hud_mode_full">Full (W • mA • Temp)</string>
+    <string name="setting_hud_size_mode">HUD Text Size</string>
+    <string name="hud_size_compact">Compact</string>
+    <string name="hud_size_normal">Normal</string>
+    <string name="hud_size_large">Large</string>
+    <string name="shortcut_benchmark_short">Benchmark</string>
+    <string name="shortcut_benchmark_long">Charger &amp; Cable Benchmark</string>
+    <string name="shortcut_calculator_short">Simulator</string>
+    <string name="shortcut_calculator_long">Runtime &amp; Charge Simulator</string>
+    <string name="shortcut_analytics_short">Analytics</string>
+    <string name="shortcut_analytics_long">Battery Analytics</string>
+    <string name="shortcut_sessions_short">Sessions</string>
+    <string name="shortcut_sessions_long">Logged Sessions</string>
 </resources>

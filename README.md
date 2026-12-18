@@ -1,6 +1,6 @@
-# VoltLog v2.1 — Android Battery Telemetry Monitor
+# VoltLog v2.2 — Android Battery Telemetry Monitor
 
-**Interactive Charts • °C / °F Units • SoT Since Last Charge (80% Limit) • Wi-Fi vs 5G vs 4G Drain • Dual-Cell ×2 Mode • Charger A vs B Compare & CC/CV Curve • Shareable OLED Report Card PNG • OLED Pure Black & WCAG AA Light Themes • Android 16/17 Live Updates • Floating Power HUD • 0-WakeLock Deep Sleep**
+**12 New v2.2 Pro Features: USB-PD PPS Charging Classifier • Thermal Stress Score & 4-Zone Heat Budget • 7-Day Daily SoT Bars • Internal Resistance (mΩ) & Voltage Sag • Smart Anomaly Insights • Electricity Cost & CO₂ Tracker • Quiet Hours & Slow/Full Alerts • Longevity Coach & 80% Streak • Session Notes/Tags/Search & A vs B Compare • Offline JSON Backup Import • Interactive Runtime/Charge Simulator • Floating HUD Presets & Launcher Shortcuts**
 
 [English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md) · [Play Store Listing Copy](docs/PLAY_STORE_LISTING.md)
 
@@ -56,9 +56,9 @@
 |---|---|
 | Language & UI | Kotlin 2.0, Jetpack Compose (Material 3, Material You + OLED Pure Black `#000000`, Edge-to-Edge) |
 | Widgets & Surfaces | Android 16 `Notification.ProgressStyle` Live Updates, Floating WindowManager HUD, Jetpack Glance 1.1, `TileService`, `IconCompat` |
-| Persistence | Room 2.7 (SQLite v3, `exportSchema = true`, `MIGRATION_1_2` + `MIGRATION_2_3`) + Jetpack DataStore Preferences |
+| Persistence | Room 2.7 (SQLite v4, `exportSchema = true`, `MIGRATION_1_2` → `2_3` → `3_4`) + Jetpack DataStore Preferences |
 | Background | `LifecycleService` (`specialUse` FGS), `WorkManager` periodic retention/fallback, 0-WakeLock idle |
-| CI & Testing | GitHub Actions (`android-ci.yml`), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3` migration verification |
+| CI & Testing | GitHub Actions (`android-ci.yml` on Node 24 actions + Gradle Wrapper), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3→v4` migration verification |
 | Compatibility | `minSdk 26` (Android 8.0) → `compileSdk / targetSdk 36` (Android 16/17 native) |
 
 ### Building & Testing
@@ -72,10 +72,10 @@
 3. Connect your Android device via USB Debugging and press **Run ▶**, or build via `Build → Build Bundle(s) / APK(s)`.
 
 #### Command Line (CLI) / GitHub Actions
-> Note: The binary `gradle-wrapper.jar` is omitted from source control. With Gradle 8.9+ installed (or automatically via GitHub Actions `.github/workflows/android-ci.yml`):
+VoltLog ships with the official Gradle 8.11.1 Wrapper (`./gradlew`):
 
 ```bash
-gradle testDebugUnitTest lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 

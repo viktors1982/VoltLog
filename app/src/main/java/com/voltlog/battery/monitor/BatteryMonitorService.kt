@@ -377,6 +377,8 @@ class BatteryMonitorService : LifecycleService() {
                 val liveUpdatesChanged = latest.liveChargingUpdatesEnabled != previous.liveChargingUpdatesEnabled
                 val hudChanged = latest.floatingHudEnabled != previous.floatingHudEnabled ||
                     latest.floatingHudPassThrough != previous.floatingHudPassThrough ||
+                    latest.floatingHudMetricMode != previous.floatingHudMetricMode ||
+                    latest.floatingHudSizeMode != previous.floatingHudSizeMode ||
                     tempUnitChanged
                 val thresholdsChanged = latest.toAlertThresholds() != previous.toAlertThresholds()
                 cachedSettings = latest
@@ -621,7 +623,9 @@ class BatteryMonitorService : LifecycleService() {
             posX = settings.floatingHudPosX,
             posY = settings.floatingHudPosY,
             reading = reading,
-            temperatureUnit = settings.temperatureUnit
+            temperatureUnit = settings.temperatureUnit,
+            metricMode = settings.floatingHudMetricMode,
+            sizeMode = settings.floatingHudSizeMode
         )
     }
 
@@ -742,6 +746,17 @@ class BatteryMonitorService : LifecycleService() {
             BatteryAlertType.THERMAL_THROTTLING -> {
                 localized.getString(R.string.alert_thermal_throttle_title) to
                     localized.getString(R.string.alert_thermal_throttle_body, tempStr)
+            }
+
+            BatteryAlertType.FULL_CHARGE_COMPLETE -> {
+                localized.getString(R.string.alert_full_charge_title) to
+                    localized.getString(R.string.alert_full_charge_body)
+            }
+
+            BatteryAlertType.SLOW_CHARGER_DETECTED -> {
+                val wattsStr = FormatUtils.formatAbsWatts(reading.powerW)
+                localized.getString(R.string.alert_slow_charger_title, wattsStr) to
+                    localized.getString(R.string.alert_slow_charger_body)
             }
         }
 

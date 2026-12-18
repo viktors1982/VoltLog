@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.voltlog.battery.VoltLogContainer
+import com.voltlog.battery.data.local.ChargerBenchmarkEntity
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
@@ -15,6 +16,8 @@ import com.voltlog.battery.data.repository.BatteryRepository
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryEtaEstimate
 import com.voltlog.battery.domain.BatteryHealthEstimator
+import com.voltlog.battery.domain.ChargingClassification
+import com.voltlog.battery.domain.ChargingSpeedClassifier
 import com.voltlog.battery.domain.NetworkDrainAnalyzer
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
 import com.voltlog.battery.domain.ReviewPromptPolicy
@@ -54,7 +57,9 @@ data class DashboardUiState(
     val liveRatePercentPerHour: Double? = null,
     val estimatedCapacityMah: Double? = null,
     val eta: BatteryEtaEstimate = BatteryEtaEstimate(null, null, null),
+    val chargingClassification: ChargingClassification? = null,
     val sinceLastCharge: SinceLastChargeStats? = null,
+    val savedBenchmarks: List<ChargerBenchmarkEntity> = emptyList(),
     val showReviewPrompt: Boolean = false
 )
 
@@ -127,6 +132,8 @@ class DashboardViewModel(
             BatteryEtaEstimate(null, null, null)
         }
 
+        val chargingClass = ChargingSpeedClassifier.classify(reading)
+
         DashboardUiState(
             reading = reading,
             liveBuffer = buffer,
@@ -135,7 +142,8 @@ class DashboardViewModel(
             rollingAvgCurrentMa = rollingAvg,
             liveRatePercentPerHour = liveRate,
             estimatedCapacityMah = estimatedCap,
-            eta = eta
+            eta = eta,
+            chargingClassification = chargingClass
         )
     }
 
@@ -190,18 +198,20 @@ class DashboardViewModel(
     val uiState: StateFlow<DashboardUiState> = combine(
         coreLiveFlow,
         sotStatsFlow,
-        reviewEligibilityFlow
-    ) { base, sot, (completedSessions, savedBenchmarks) ->
+        reviewEligibilityFlow,
+        batteryRepository.observeChargerBenchmarks(limit = 10)
+    ) { base, sot, (completedSessions, savedBenchmarksCount), benchmarks ->
         val showReview = ReviewPromptPolicy.shouldShow(
             onboardingCompleted = base.settings.onboardingCompleted,
             alreadyDismissed = base.settings.reviewPromptDismissed,
             firstLaunchTimestampMs = base.settings.firstLaunchTimestampMs,
             nowMs = System.currentTimeMillis(),
             completedSessionCount = completedSessions,
-            savedBenchmarkCount = savedBenchmarks
+            savedBenchmarkCount = savedBenchmarksCount
         )
         base.copy(
             sinceLastCharge = sot,
+            savedBenchmarks = benchmarks,
             showReviewPrompt = showReview
         )
     }.stateIn(

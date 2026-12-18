@@ -13,8 +13,10 @@ import com.voltlog.battery.data.local.SampleRangeStats
 import com.voltlog.battery.data.local.VoltLogDatabase
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.prefs.SettingsRepository
+import com.voltlog.battery.domain.ArchiveImportResult
 import com.voltlog.battery.domain.BatteryAnalyticsEngine
 import com.voltlog.battery.domain.BatteryDataExporter
+import com.voltlog.battery.domain.BatteryDataImporter
 import com.voltlog.battery.domain.ExportDeviceInfo
 import com.voltlog.battery.domain.OvernightStandbyEvaluator
 import com.voltlog.battery.domain.SessionClassifier
@@ -150,6 +152,53 @@ class BatteryRepository(
             database.withTransaction {
                 batteryDao.clearAllSamples()
                 batteryDao.clearAllSessions()
+            }
+        }
+    }
+
+    suspend fun updateSessionAnnotation(
+        sessionId: Long,
+        note: String,
+        tag: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanNote = note.trim().take(240)
+        val cleanTag = tag.trim().take(48)
+        batteryDao.updateSessionAnnotation(sessionId, cleanNote, cleanTag) > 0
+    }
+
+    suspend fun getSamplesWindowChronological(
+        sinceMs: Long,
+        limit: Int = 15_000
+    ): List<BatterySampleEntity> = withContext(Dispatchers.IO) {
+        batteryDao.getSamplesWindowChronological(sinceMs, limit)
+    }
+
+    suspend fun getSamplesForSession(
+        sessionId: Long,
+        limit: Int = 2_000
+    ): List<BatterySampleEntity> = withContext(Dispatchers.IO) {
+        batteryDao.getSamplesForSession(sessionId, limit)
+    }
+
+    suspend fun importJsonArchive(jsonText: String): ArchiveImportResult = withContext(Dispatchers.IO) {
+        val parsed = BatteryDataImporter.parseArchiveJson(jsonText)
+        recordMutex.withLock {
+            database.withTransaction {
+                importParsedArchive(
+                    parsed = parsed,
+                    findDuplicateSession = { startMs, endMs, mode ->
+                        batteryDao.findDuplicateSession(startMs, endMs, mode)
+                    },
+                    insertSession = { session -> batteryDao.insertSession(session) },
+                    getSampleTimestampsForSession = { sessionId ->
+                        batteryDao.getSampleTimestampsForSession(sessionId)
+                    },
+                    insertSamples = { batch -> batteryDao.insertSamples(batch) },
+                    findDuplicateBenchmark = { ts, label ->
+                        chargerBenchmarkDao.findDuplicate(ts, label)
+                    },
+                    insertBenchmark = { benchmark -> chargerBenchmarkDao.insert(benchmark) }
+                )
             }
         }
     }
@@ -429,6 +478,83 @@ class BatteryRepository(
         private const val EXPORT_PAGE_SIZE = 1_000
         private const val EXPORT_BUFFER_BYTES = 16 * 1024
         private const val EXPORT_CACHE_MAX_AGE_MS = 24L * 3_600_000L
+
+        internal suspend fun importParsedArchive(
+            parsed: com.voltlog.battery.domain.ParsedVoltLogArchive,
+            findDuplicateSession: suspend (Long, Long, com.voltlog.battery.data.model.SessionMode) -> BatterySessionEntity?,
+            insertSession: suspend (BatterySessionEntity) -> Long,
+            getSampleTimestampsForSession: suspend (Long) -> List<Long>,
+            insertSamples: suspend (List<BatterySampleEntity>) -> Unit,
+            findDuplicateBenchmark: suspend (Long, String) -> ChargerBenchmarkEntity?,
+            insertBenchmark: suspend (ChargerBenchmarkEntity) -> Long
+        ): ArchiveImportResult {
+            var importedSessions = 0
+            var skippedSessions = 0
+            var importedSamples = 0
+            var skippedSamples = 0
+            var importedBenchmarks = 0
+            var skippedBenchmarks = 0
+
+            val sessionIdMap = HashMap<Long, Long>(parsed.sessions.size)
+
+            for (record in parsed.sessions) {
+                val entity = record.entity
+                val existing = findDuplicateSession(entity.startTimeMs, entity.endTimeMs, entity.mode)
+                if (existing != null) {
+                    skippedSessions += 1
+                    if (record.originalId > 0L) {
+                        sessionIdMap[record.originalId] = existing.id
+                    }
+                } else {
+                    val newId = insertSession(entity)
+                    importedSessions += 1
+                    if (record.originalId > 0L) {
+                        sessionIdMap[record.originalId] = newId
+                    }
+                }
+            }
+
+            // Load existing sample timestamps per mapped session ONCE (O(sessions) instead of O(samples)),
+            // and mutate each set in-place so intra-file duplicates are also deduplicated cleanly.
+            val seenTimestampsBySession = HashMap<Long, MutableSet<Long>>()
+            val samplesToInsert = ArrayList<BatterySampleEntity>(parsed.samples.size)
+            for (sampleRecord in parsed.samples) {
+                val mappedSessionId = sessionIdMap[sampleRecord.originalSessionId] ?: continue
+                val seenTimestamps = seenTimestampsBySession.getOrPut(mappedSessionId) {
+                    getSampleTimestampsForSession(mappedSessionId).toHashSet()
+                }
+                if (!seenTimestamps.add(sampleRecord.entity.timestampMs)) {
+                    skippedSamples += 1
+                } else {
+                    samplesToInsert.add(sampleRecord.entity.copy(sessionId = mappedSessionId))
+                    importedSamples += 1
+                }
+            }
+            if (samplesToInsert.isNotEmpty()) {
+                samplesToInsert.chunked(500).forEach { chunk ->
+                    insertSamples(chunk)
+                }
+            }
+
+            for (benchmark in parsed.benchmarks) {
+                val existing = findDuplicateBenchmark(benchmark.timestampMs, benchmark.label)
+                if (existing != null) {
+                    skippedBenchmarks += 1
+                } else {
+                    insertBenchmark(benchmark)
+                    importedBenchmarks += 1
+                }
+            }
+
+            return ArchiveImportResult(
+                importedSessions = importedSessions,
+                skippedDuplicateSessions = skippedSessions,
+                importedSamples = importedSamples,
+                skippedDuplicateSamples = skippedSamples,
+                importedBenchmarks = importedBenchmarks,
+                skippedDuplicateBenchmarks = skippedBenchmarks
+            )
+        }
 
         internal fun computeBucketSize(span: Long, maxPoints: Int): Long {
             val targetBuckets = (maxPoints - 1).coerceAtLeast(1).toLong()

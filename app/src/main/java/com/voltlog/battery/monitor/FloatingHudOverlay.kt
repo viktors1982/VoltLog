@@ -20,6 +20,8 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.voltlog.battery.R
+import com.voltlog.battery.data.model.HudMetricMode
+import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.TemperatureUnit
@@ -55,6 +57,8 @@ class FloatingHudOverlay(
 
     private var currentPassThrough: Boolean = false
     private var currentTempUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+    private var currentMetricMode: HudMetricMode = HudMetricMode.POWER_TEMP
+    private var currentSizeMode: HudSizeMode = HudSizeMode.NORMAL
     private var currentX: Int = 24
     private var currentY: Int = 140
     private var lastReading: LiveBatteryReading? = null
@@ -65,7 +69,9 @@ class FloatingHudOverlay(
         posX: Int,
         posY: Int,
         reading: LiveBatteryReading?,
-        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+        temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+        metricMode: HudMetricMode = HudMetricMode.POWER_TEMP,
+        sizeMode: HudSizeMode = HudSizeMode.NORMAL
     ) {
         mainHandler.post {
             if (!enabled || !canDrawOverlays(context)) {
@@ -78,6 +84,10 @@ class FloatingHudOverlay(
             }
             lastReading = reading ?: lastReading
             currentTempUnit = temperatureUnit
+            val metricChanged = currentMetricMode != metricMode
+            currentMetricMode = metricMode
+            val sizeChanged = currentSizeMode != sizeMode
+            currentSizeMode = sizeMode
             currentX = posX
             currentY = posY
 
@@ -87,10 +97,18 @@ class FloatingHudOverlay(
 
             if (needsAttach) {
                 attachLocked(posX, posY, passThrough)
-            } else if (passThroughChanged) {
-                updateFlagsLocked(passThrough)
+            } else {
+                if (passThroughChanged) {
+                    updateFlagsLocked(passThrough)
+                }
+                if (sizeChanged) {
+                    applySizeLocked(sizeMode)
+                }
             }
             updateContentLocked(lastReading)
+            if (!needsAttach && (sizeChanged || metricChanged)) {
+                rootView?.post { onDisplayBoundsChanged() }
+            }
         }
     }
 
@@ -162,7 +180,7 @@ class FloatingHudOverlay(
 
         val text = TextView(context).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSpFor(currentSizeMode))
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             maxLines = 1
             text = context.getString(R.string.app_name)
@@ -280,6 +298,11 @@ class FloatingHudOverlay(
         runCatching { wm.updateViewLayout(view, lp) }
     }
 
+    private fun applySizeLocked(sizeMode: HudSizeMode) {
+        val text = labelView ?: return
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSizeSpFor(sizeMode))
+    }
+
     private data class DisplayBounds(
         val width: Int,
         val height: Int,
@@ -343,7 +366,7 @@ class FloatingHudOverlay(
             text.text = context.getString(R.string.app_name)
             return
         }
-        text.text = formatHudText(reading, currentTempUnit)
+        text.text = formatHudText(reading, currentTempUnit, currentMetricMode)
         val dotColor = when {
             reading.thermalState.isThrottling || reading.temperatureC >= 41.0 -> COLOR_RED
             reading.thermalState.isElevated || reading.temperatureC >= 37.5 -> COLOR_AMBER
@@ -418,32 +441,71 @@ class FloatingHudOverlay(
             return x.coerceIn(0, maxX) to y.coerceIn(minY, maxY)
         }
 
+        internal fun textSizeSpFor(sizeMode: HudSizeMode): Float = when (sizeMode) {
+            HudSizeMode.COMPACT -> 10.5f
+            HudSizeMode.NORMAL -> 12f
+            HudSizeMode.LARGE -> 14f
+        }
+
         internal fun formatHudText(
             reading: LiveBatteryReading,
-            temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+            temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+            metricMode: HudMetricMode = HudMetricMode.POWER_TEMP
         ): String {
             val powerPart = reading.powerW?.takeIf(Double::isFinite)?.let { w ->
                 val clean = if (abs(w) < 0.05) 0.0 else w
                 val sign = if (clean > 0.0) "+" else ""
                 String.format(Locale.US, "%s%.1fW", sign, clean)
-            } ?: reading.currentNowMa?.takeIf(Double::isFinite)?.let { ma ->
+            }
+            val currentPart = reading.currentNowMa?.takeIf(Double::isFinite)?.let { ma ->
                 val rounded = ma.roundToInt()
                 val sign = if (rounded > 0) "+" else ""
                 "$sign${rounded}mA"
             }
-
+            val voltPart = if (reading.voltageMv > 0) {
+                String.format(Locale.US, "%.2fV", reading.voltageV)
+            } else {
+                null
+            }
             val tempPart = FormatUtils.formatTempCompact(
                 tempC = reading.temperatureC,
                 unit = temperatureUnit,
                 locale = Locale.US
             )
-            val thermalSuffix = when (reading.thermalState) {
-                ThermalState.SEVERE -> " • THROT"
-                ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> " • CRIT"
-                else -> if (powerPart != null) " • ${reading.levelPercent}%" else ""
+            val tempIntPart = FormatUtils.formatTempThreshold(
+                thresholdC = reading.temperatureC.roundToInt(),
+                unit = temperatureUnit
+            ).replace(" ", "")
+            val thermalBadge = when (reading.thermalState) {
+                ThermalState.SEVERE -> "THROT"
+                ThermalState.CRITICAL, ThermalState.EMERGENCY, ThermalState.SHUTDOWN -> "CRIT"
+                else -> null
             }
-            val leadPart = powerPart ?: "${reading.levelPercent}%"
-            return "$leadPart • $tempPart$thermalSuffix"
+
+            return when (metricMode) {
+                HudMetricMode.POWER_TEMP -> {
+                    val lead = powerPart ?: currentPart ?: "${reading.levelPercent}%"
+                    val tail = thermalBadge ?: if (powerPart != null || currentPart != null) "${reading.levelPercent}%" else null
+                    listOfNotNull(lead, tempPart, tail).joinToString(" • ")
+                }
+                HudMetricMode.CURRENT_VOLT -> {
+                    val lead = currentPart ?: powerPart ?: "${reading.levelPercent}%"
+                    val tail = thermalBadge ?: "${reading.levelPercent}%"
+                    listOfNotNull(lead, voltPart, tail).joinToString(" • ")
+                }
+                HudMetricMode.COMPACT_WATTS -> {
+                    val lead = powerPart ?: currentPart ?: "${reading.levelPercent}%"
+                    listOfNotNull(lead, tempIntPart, thermalBadge).joinToString(" • ")
+                }
+                HudMetricMode.FULL_TELEMETRY -> {
+                    listOfNotNull(
+                        powerPart,
+                        currentPart,
+                        tempPart,
+                        thermalBadge ?: "${reading.levelPercent}%"
+                    ).joinToString(" • ")
+                }
+            }
         }
     }
 }

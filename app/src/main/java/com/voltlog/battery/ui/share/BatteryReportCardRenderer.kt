@@ -28,6 +28,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.pow
 
 data class ReportCardLabels(
     val badge: String,
@@ -198,7 +199,7 @@ object BatteryReportCardRenderer {
                     runCatching { existing.delete() }
                 }
             }
-            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS")
+            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS", Locale.US)
                 .withZone(ZoneId.systemDefault())
                 .format(Instant.now())
             val outFile = File(exportsDir, "voltlog_card_$stamp.png")
@@ -634,14 +635,19 @@ object BatteryReportCardRenderer {
         paint.textSize = originalSize
     }
 
-    internal fun formatNegativeRate(ratePctPerHour: Double, decimals: Int): String {
+    internal fun formatNegativeRate(
+        ratePctPerHour: Double,
+        decimals: Int,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (!ratePctPerHour.isFinite()) return "—"
-        val epsilon = if (decimals <= 1) 0.05 else 0.005
+        val safeDecimals = decimals.coerceIn(0, 6)
+        val epsilon = 0.5 * 10.0.pow(-safeDecimals)
         val clean = abs(ratePctPerHour)
         return if (clean < epsilon) {
-            String.format(Locale.getDefault(), "%.${decimals}f %%/h", 0.0)
+            String.format(locale, "%.${safeDecimals}f %%/h", 0.0)
         } else {
-            String.format(Locale.getDefault(), "-%.${decimals}f %%/h", clean)
+            String.format(locale, "-%.${safeDecimals}f %%/h", clean)
         }
     }
 }

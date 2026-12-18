@@ -437,4 +437,204 @@
     <string name="about_send_feedback">Ziņot par kļūdu / atsauksme</string>
     <string name="action_open_link_failed">Nav lietotnes, ar kuru atvērt šo saiti.</string>
     <string name="chart_clear_selection">Notīrīt</string>
+
+    <!-- v2.2 Feature 1: Charging Protocol & Power Tier Classifier -->
+    <string name="charge_tier_ultra_fast_pd">USB-PD PPS īpaši ātrā</string>
+    <string name="charge_tier_fast_pd">Ātrā USB-PD</string>
+    <string name="charge_tier_standard_ac">Standarta AC</string>
+    <string name="charge_tier_fast_wireless">Qi2 / ātrā bezvadu</string>
+    <string name="charge_tier_standard_wireless">Standarta bezvadu</string>
+    <string name="charge_tier_usb_slow">Lēnā USB / datora ports</string>
+    <string name="charge_tier_cv_taper" formatted="false">CV samazinājums (&gt;80%)</string>
+    <string name="charge_tier_trickle_hold">Uzturēšana / Pilna</string>
+    <string name="charge_tier_slow_cable_warning">Lēna AC kabeļa brīdinājums</string>
+    <string name="charge_tier_cable_hint" formatted="false">Konstatēta zema AC uzlādes jauda zem 75%. Izmēģini citu USB-C kabeli vai lādētāju.</string>
+
+    <!-- v2.2 Feature 2: Thermal Exposure & Safety Score -->
+    <string name="section_thermal_exposure">Termālā slodze un drošība</string>
+    <string name="thermal_safety_score_label">Termālais rezultāts</string>
+    <string name="thermal_zone_cool">Vēsa (&lt;%1$s)</string>
+    <string name="thermal_zone_optimal">Optimāla (%1$s–%2$s)</string>
+    <string name="thermal_zone_warm">Silta (%1$s–%2$s)</string>
+    <string name="thermal_zone_hot">Karsta (≥%1$s)</string>
+    <string name="thermal_hot_breakdown">Augsts karstums: Uzlādē %1$s • Aktīvā %2$s</string>
+    <string name="thermal_exposure_empty">Šajā periodā vēl nav pietiekami daudz temperatūras mērījumu.</string>
+    <string name="thermal_avg_peak_format">Vid. %1$s • Maks. %2$s</string>
+
+    <!-- v2.2 Feature 3: 7-Day Daily Battery Breakdown -->
+    <string name="section_weekly_breakdown">7 dienu SoT un uzlādes grafiks</string>
+    <string name="weekly_avg_sot">Vid. SoT: %1$s</string>
+    <string name="weekly_total_charge">7 d. pielādēts: +%1$d%%</string>
+    <string name="weekly_day_detail_format">%1$s • SoT %2$s • Dīkstāve %3$s • +%4$d%%</string>
+    <string name="weekly_breakdown_empty">Ieraksti vismaz vienas dienas datus, lai redzētu 7 dienu SoT stabiņus.</string>
+
+    <!-- v2.2 Feature 4: Internal Resistance & Voltage Sag -->
+    <string name="health_internal_resistance">Iekšējā pretestība</string>
+    <plurals name="health_voltage_sag_format">
+        <item quantity="zero">%1$d mΩ (%2$d mV/A kritums • %3$d pāru)</item>
+        <item quantity="one">%1$d mΩ (%2$d mV/A kritums • %3$d pāris)</item>
+        <item quantity="other">%1$d mΩ (%2$d mV/A kritums • %3$d pāri)</item>
+    </plurals>
+    <string name="resistance_healthy">Vesela šūna</string>
+    <string name="resistance_normal">Normāla</string>
+    <string name="resistance_aged">Nolietota šūna</string>
+    <string name="resistance_degraded">Augsta pretestība</string>
+
+    <!-- v2.2 Feature 5: Smart Anomaly & Vampire-Drain Insights -->
+    <string name="section_smart_insights">Gudrie baterijas ieskati</string>
+    <string name="insight_vampire_title">Konstatēta paaugstināta nakts izlāde</string>
+    <string name="insight_vampire_desc">Dīkstāvē izlāde sasniedza %1$.2f%%/h (Deep Sleep %2$s). Pārbaudi fona lietotnes vai vāju 5G signālu.</string>
+    <string name="insight_spike_title">Aktīvās izlādes lēciens (+%1$.0f%%)</string>
+    <string name="insight_spike_desc">Pēdējo 24h aktīvā izlāde sasniedza %1$.1f%%/h — ievērojami vairāk nekā 7 dienu vidējā.</string>
+    <string name="insight_hot_charge_title">Karstuma stress uzlādē (%1$s)</string>
+    <string name="insight_hot_charge_desc">Uzlāde pārsniedza 40°C / 104°F. Izvairies no smagām spēlēm vai bieza vāciņa ātrās uzlādes laikā.</string>
+    <string name="insight_slow_cable_title">Lēns AC kabelis vai bloks (%1$.1f W)</string>
+    <string name="insight_slow_cable_desc" formatted="false">Nesenā AC uzlādes sesija zem 75% bija neparasti lēna. Pārbaudi kabeli ar Lādētāja testu.</string>
+    <string name="insight_high_wear_title" formatted="false">Biežas 100% uzlādes</string>
+    <plurals name="insight_high_wear_desc">
+        <item quantity="zero">%1$d no pēdējām %2$d uzlādēm sasniedza 100%%. Apstājoties pie 80%%, ķīmiskais nolietojums sarūk ~3×.</item>
+        <item quantity="one">%1$d no pēdējās %2$d uzlādes sasniedza 100%%. Apstājoties pie 80%%, ķīmiskais nolietojums sarūk ~3×.</item>
+        <item quantity="other">%1$d no pēdējām %2$d uzlādēm sasniedza 100%%. Apstājoties pie 80%%, ķīmiskais nolietojums sarūk ~3×.</item>
+    </plurals>
+    <string name="insight_healthy_streak_title">Baterijas telemetrija izskatās lieliski</string>
+    <string name="insight_healthy_streak_desc">Nav konstatēti anomāli izlādes lēcieni, wakelock problēmas vai pārkaršana uzlādē.</string>
+
+    <!-- v2.2 Feature 6: Electricity Cost & CO2 Tracker -->
+    <string name="section_energy_cost">Enerģija, izmaksas un CO₂</string>
+    <string name="energy_battery_delivered">Baterijā uzkrātā enerģija</string>
+    <string name="energy_wall_consumed">No rozetes patērēts (novērt.)</string>
+    <string name="energy_cost_label">Elektrības izmaksas</string>
+    <string name="energy_yearly_projection">Prognozētās gada izmaksas</string>
+    <string name="energy_yearly_kwh_format">%1$.1f kWh/gadā</string>
+    <string name="energy_co2_label">Novērtētā CO₂ pēda</string>
+    <string name="energy_empty">Pabeidz vismaz vienu uzlādes sesiju, lai aprēķinātu kWh, izmaksas un CO₂.</string>
+    <string name="section_energy_longevity_prefs">Elektrības tarifs un ilgmūžības mērķis</string>
+    <string name="setting_currency">Valūta</string>
+    <string name="setting_electricity_price">Elektrības cena (par kWh)</string>
+    <string name="setting_longevity_goal">Veselīgās uzlādes mērķa limits</string>
+
+    <!-- v2.2 Feature 7: Quiet Hours & New Smart Alerts -->
+    <string name="setting_full_charge_alert">Pilnas uzlādes pabeigšanas signāls</string>
+    <string name="setting_full_charge_alert_desc" formatted="false">Brīdina, kad baterija sasniedz 100% un pāriet uzturēšanas režīmā.</string>
+    <string name="setting_slow_charger_alert">Lēna AC lādētāja / kabeļa brīdinājums</string>
+    <string name="setting_slow_charger_alert_desc" formatted="false">Brīdina, ja AC uzlādes jauda zem 75% līmeņa ir mazāka par 5W.</string>
+    <string name="setting_quiet_hours">Klusās stundas (nakts režīms)</string>
+    <string name="setting_quiet_hours_desc">Apklusina nekritiskos baterijas signālus izvēlētajā nakts laikā.</string>
+    <string name="setting_quiet_hours_start">Sākuma stunda</string>
+    <string name="setting_quiet_hours_end">Beigu stunda</string>
+    <string name="setting_quiet_hours_bypass_temp">Atļaut kritiskos temperatūras signālus</string>
+    <string name="setting_quiet_hours_bypass_temp_desc">Vienmēr piegādā pārkaršanas un aukstas uzlādes brīdinājumus arī klusajās stundās.</string>
+    <string name="alert_full_charge_title">Baterija pilnībā uzlādēta (100%)</string>
+    <string name="alert_full_charge_body">Uzlāde ir pabeigta uzturēšanas režīmā. Vari droši atvienot lādētāju.</string>
+    <string name="alert_slow_charger_title">Konstatēta lēna AC uzlāde (%1$s)</string>
+    <string name="alert_slow_charger_body" formatted="false">AC lādētājs dod neparasti zemu jaudu zem 75% līmeņa. Pārbaudi USB-C kabeli vai adapteri.</string>
+
+    <!-- v2.2 Feature 8: Longevity Coach & 80% Habit Streak -->
+    <string name="section_longevity_coach">Ilgmūžības treneris</string>
+    <string name="longevity_goal_badge">Mērķis ≤ %1$d%%</string>
+    <string name="longevity_current_streak">Veselīgo uzlāžu sērija</string>
+    <string name="longevity_best_streak">Labākā sērija</string>
+    <string name="longevity_compliance">Mērķa izpilde</string>
+    <string name="longevity_wear_saved" formatted="false">30 d. ietaupītais nolietojums pret 100%</string>
+    <string name="longevity_projected_80" formatted="false">Prognozētais laiks līdz 80% veselībai</string>
+    <string name="longevity_already_below_80" formatted="false">Jau ≤ 80%</string>
+    <plurals name="longevity_streak_value">
+        <item quantity="zero">%1$d uzlāžu</item>
+        <item quantity="one">%1$d uzlāde</item>
+        <item quantity="other">%1$d uzlādes</item>
+    </plurals>
+    <plurals name="longevity_months_value">
+        <item quantity="zero">~%1$d mēnešu</item>
+        <item quantity="one">~%1$d mēnesis</item>
+        <item quantity="other">~%1$d mēneši</item>
+    </plurals>
+    <string name="longevity_empty" formatted="false">Pabeidz uzlādes sesijas (≥10% kāpums), lai sāktu veselīgo uzlāžu sēriju.</string>
+
+    <!-- v2.2 Feature 9: Session Notes, Tags, Search & Side-by-Side Compare -->
+    <string name="sessions_search_hint">Meklēt piezīmes, birkas vai lādētāju…</string>
+    <string name="sessions_compare_toggle">Salīdzināt</string>
+    <string name="sessions_compare_cancel">Atcelt</string>
+    <string name="sessions_compare_pick_hint">Izvēlies 2 sesijas salīdzināšanai (%1$d/2)</string>
+    <string name="sessions_compare_run">Salīdzināt A pret B</string>
+    <string name="sessions_compare_title">Sesiju A pret B salīdzinājums</string>
+    <string name="sessions_compare_session_a">Sesija A</string>
+    <string name="sessions_compare_session_b">Sesija B</string>
+    <string name="sessions_compare_delta">Starpība (B − A)</string>
+    <string name="session_annotation_title">Piezīme un birka</string>
+    <string name="session_note_placeholder">Pievieno piezīmi (piem., Anker 45W kabelis, spēles…)</string>
+    <string name="session_annotation_saved">Sesijas piezīme saglabāta.</string>
+    <string name="tag_none">Nav</string>
+    <string name="tag_gaming">Spēles</string>
+    <string name="tag_navigation">Navigācija</string>
+    <string name="tag_camera">Kamera</string>
+    <string name="tag_fast_charge">Ātrā uzlāde</string>
+    <string name="tag_overnight">Nakts</string>
+    <string name="tag_travel">Ceļojums</string>
+    <string name="tag_work">Darbs</string>
+
+    <!-- v2.2 Feature 10: Offline JSON Backup Import & Restore -->
+    <string name="import_json_button">Importēt JSON rezerves kopiju</string>
+    <string name="import_in_progress">Importē rezerves kopiju…</string>
+    <string name="import_success_summary">Atjaunots: %1$s, %2$s, %3$s (%4$s).</string>
+    <plurals name="import_sessions_count">
+        <item quantity="zero">%1$d sesiju</item>
+        <item quantity="one">%1$d sesija</item>
+        <item quantity="other">%1$d sesijas</item>
+    </plurals>
+    <plurals name="import_samples_count">
+        <item quantity="zero">%1$d paraugu</item>
+        <item quantity="one">%1$d paraugs</item>
+        <item quantity="other">%1$d paraugi</item>
+    </plurals>
+    <plurals name="import_benchmarks_count">
+        <item quantity="zero">%1$d testu</item>
+        <item quantity="one">%1$d tests</item>
+        <item quantity="other">%1$d testi</item>
+    </plurals>
+    <plurals name="import_skipped_count">
+        <item quantity="zero">izlaisti %1$d dublikāti</item>
+        <item quantity="one">izlaists %1$d dublikāts</item>
+        <item quantity="other">izlaisti %1$d dublikāti</item>
+    </plurals>
+    <string name="import_error_prefix">Imports neizdevās</string>
+
+    <!-- v2.2 Feature 11: Interactive Runtime & Charge Calculator -->
+    <string name="calc_title">Darbības un uzlādes simulators</string>
+    <string name="calc_open_button">Simulators</string>
+    <string name="calc_tab_discharge">Darbības laiks</string>
+    <string name="calc_tab_charge">Uzlādes ilgums</string>
+    <string name="calc_start_level">Sākuma līmenis: %1$d%%</string>
+    <string name="calc_target_level">Mērķa līmenis: %1$d%%</string>
+    <string name="calc_power_draw">Jauda: %1$.1f W (≈ %2$d mA)</string>
+    <string name="calc_charger_power">Lādētāja jauda: %1$.0f W</string>
+    <string name="calc_preset_idle">Dīkstāve (0.4W)</string>
+    <string name="calc_preset_wifi">Wi-Fi (2.2W)</string>
+    <string name="calc_preset_5g">5G Video (3.8W)</string>
+    <string name="calc_preset_gaming">Spēles (6.5W)</string>
+    <string name="calc_result_to_empty">Laiks līdz 0%</string>
+    <string name="calc_result_to_20">Laiks līdz 20%</string>
+    <string name="calc_result_drain_rate">Novērtētais ātrums</string>
+    <string name="calc_result_total_charge">Novērtētais uzlādes laiks</string>
+    <string name="calc_result_cc_cv_split">CC ātrā: %1$s • CV palēninājums: %2$s</string>
+    <string name="calc_result_energy_added">Pievienotā enerģija</string>
+    <string name="calc_finish_at">Aptuvens beigu laiks: %1$s</string>
+
+    <!-- v2.2 Feature 12: Floating HUD Metric Modes, Size & App Shortcuts -->
+    <string name="setting_hud_metric_mode">HUD attēlojuma formāts</string>
+    <string name="hud_mode_power_temp">W • Temp • %</string>
+    <string name="hud_mode_current_volt">mA • V • %</string>
+    <string name="hud_mode_compact_watts">Kompakts W • Temp</string>
+    <string name="hud_mode_full">Pilns (W • mA • Temp)</string>
+    <string name="setting_hud_size_mode">HUD teksta izmērs</string>
+    <string name="hud_size_compact">Mazs</string>
+    <string name="hud_size_normal">Vidējs</string>
+    <string name="hud_size_large">Liels</string>
+    <string name="shortcut_benchmark_short">Tests</string>
+    <string name="shortcut_benchmark_long">Lādētāja un kabeļa tests</string>
+    <string name="shortcut_calculator_short">Simulators</string>
+    <string name="shortcut_calculator_long">Darbības un uzlādes simulators</string>
+    <string name="shortcut_analytics_short">Analītika</string>
+    <string name="shortcut_analytics_long">Baterijas analītika</string>
+    <string name="shortcut_sessions_short">Sesijas</string>
+    <string name="shortcut_sessions_long">Reģistrētās sesijas</string>
 </resources>

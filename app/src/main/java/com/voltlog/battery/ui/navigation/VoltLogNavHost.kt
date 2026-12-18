@@ -15,7 +15,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,6 +48,7 @@ import com.voltlog.battery.ui.sessions.SessionsScreen
 import com.voltlog.battery.ui.sessions.SessionsViewModel
 import com.voltlog.battery.ui.settings.SettingsScreen
 import com.voltlog.battery.ui.settings.SettingsViewModel
+import com.voltlog.battery.util.ShortcutAction
 
 private enum class TopLevelDestination(
     val route: String,
@@ -62,7 +65,11 @@ private const val SESSION_DETAIL_ROUTE = "session/{sessionId}"
 private const val SESSION_ID_ARG = "sessionId"
 
 @Composable
-fun VoltLogNavHost(container: VoltLogContainer) {
+fun VoltLogNavHost(
+    container: VoltLogContainer,
+    shortcutAction: ShortcutAction? = null,
+    onConsumeShortcutAction: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -89,6 +96,32 @@ fun VoltLogNavHost(container: VoltLogContainer) {
     val loadedSettings by container.settingsRepository.settingsFlow
         .collectAsStateWithLifecycle(initialValue = null)
     var manualShowOnboarding by rememberSaveable { mutableStateOf(false) }
+    var benchmarkShortcutTrigger by rememberSaveable { mutableIntStateOf(0) }
+    var calculatorShortcutTrigger by rememberSaveable { mutableIntStateOf(0) }
+
+    LaunchedEffect(shortcutAction) {
+        val action = shortcutAction ?: return@LaunchedEffect
+        val targetRoute = when (action) {
+            ShortcutAction.CHARGER_BENCHMARK -> {
+                benchmarkShortcutTrigger += 1
+                TopLevelDestination.LIVE.route
+            }
+            ShortcutAction.CALCULATOR -> {
+                calculatorShortcutTrigger += 1
+                TopLevelDestination.LIVE.route
+            }
+            ShortcutAction.ANALYTICS -> TopLevelDestination.ANALYTICS.route
+            ShortcutAction.SESSIONS -> TopLevelDestination.SESSIONS.route
+        }
+        navController.navigate(targetRoute) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+        onConsumeShortcutAction()
+    }
 
     Scaffold(
         bottomBar = {
@@ -133,7 +166,11 @@ fun VoltLogNavHost(container: VoltLogContainer) {
             composable(TopLevelDestination.LIVE.route) {
                 DashboardScreen(
                     viewModel = dashboardViewModel,
-                    benchmarkViewModel = benchmarkViewModel
+                    benchmarkViewModel = benchmarkViewModel,
+                    openBenchmarkTrigger = benchmarkShortcutTrigger,
+                    openCalculatorTrigger = calculatorShortcutTrigger,
+                    onConsumeBenchmarkTrigger = { benchmarkShortcutTrigger = 0 },
+                    onConsumeCalculatorTrigger = { calculatorShortcutTrigger = 0 }
                 )
             }
             composable(TopLevelDestination.ANALYTICS.route) {

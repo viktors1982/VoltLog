@@ -3,6 +3,8 @@ package com.voltlog.battery.ui.sessions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +27,16 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -38,10 +44,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +57,7 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.local.BatterySampleEntity
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.SessionPresetTag
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.ChargingCurveChart
@@ -60,10 +69,13 @@ import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
 import com.voltlog.battery.ui.components.buildChargingCurvePoints
 import com.voltlog.battery.ui.components.plugTypeLabel
+import com.voltlog.battery.ui.components.resistanceConditionLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
+import com.voltlog.battery.ui.components.sessionTagLabel
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SessionDetailScreen(
     sessionId: Long,
@@ -77,6 +89,9 @@ fun SessionDetailScreen(
     var showWatts by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val annotationSavedMsg = stringResource(R.string.session_annotation_saved)
 
     val topAndHorizontalInsets = WindowInsets.safeDrawing.only(
         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
@@ -116,6 +131,7 @@ fun SessionDetailScreen(
     Scaffold(
         modifier = modifier,
         contentWindowInsets = topAndHorizontalInsets,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 windowInsets = topAndHorizontalInsets,
@@ -290,6 +306,90 @@ fun SessionDetailScreen(
                             label = stringResource(R.string.label_samples),
                             value = session.sampleCount.toString()
                         )
+                        val resistance = state.internalResistance
+                        if (resistance != null) {
+                            val rColor = FormatUtils.resistanceConditionColor(resistance.condition, semantic)
+                            KeyValueRow(
+                                label = stringResource(R.string.health_internal_resistance),
+                                value = "${resistanceConditionLabel(resistance.condition)} • ${
+                                    pluralStringResource(
+                                        R.plurals.health_voltage_sag_format,
+                                        resistance.pairCount,
+                                        kotlin.math.round(resistance.medianMilliohms).toInt(),
+                                        kotlin.math.round(resistance.voltageSagPerAmpMv).toInt(),
+                                        resistance.pairCount
+                                    )
+                                }",
+                                valueColor = rColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                var noteDraft by remember(session.id, session.note) { mutableStateOf(session.note) }
+                var tagDraft by remember(session.id, session.tag) {
+                    mutableStateOf(SessionPresetTag.fromStorageKey(session.tag))
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.session_annotation_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SessionPresetTag.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = tagDraft == preset,
+                                    onClick = { tagDraft = preset },
+                                    label = { Text(sessionTagLabel(preset)) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = noteDraft,
+                            onValueChange = { noteDraft = it.take(240) },
+                            placeholder = { Text(stringResource(R.string.session_note_placeholder)) },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    viewModel.updateSessionAnnotation(
+                                        sessionId = session.id,
+                                        note = noteDraft,
+                                        tag = tagDraft.storageKey,
+                                        onSaved = {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar(annotationSavedMsg)
+                                            }
+                                        }
+                                    )
+                                }
+                            ) {
+                                Text(text = stringResource(R.string.action_save))
+                            }
+                        }
                     }
                 }
             }

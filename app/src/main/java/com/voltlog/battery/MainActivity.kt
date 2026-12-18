@@ -1,6 +1,7 @@
 package com.voltlog.battery
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,17 +19,41 @@ import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.navigation.VoltLogNavHost
 import com.voltlog.battery.ui.theme.VoltLogTheme
 import com.voltlog.battery.util.AppLocaleManager
+import com.voltlog.battery.util.AppShortcutsManager
+import com.voltlog.battery.util.ShortcutAction
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingShortcutAction = MutableStateFlow<ShortcutAction?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocaleManager.wrapContext(newBase))
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppShortcutsManager.parseShortcutAction(intent)?.let {
+            intent.removeExtra(AppShortcutsManager.EXTRA_SHORTCUT_TARGET)
+            AppShortcutsManager.reportUsed(this, it)
+            pendingShortcutAction.value = it
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        if (savedInstanceState == null) {
+            AppShortcutsManager.parseShortcutAction(intent)?.let {
+                intent.removeExtra(AppShortcutsManager.EXTRA_SHORTCUT_TARGET)
+                AppShortcutsManager.reportUsed(this, it)
+                pendingShortcutAction.value = it
+            }
+        }
+        AppShortcutsManager.refreshShortcuts(this)
 
         val container = (application as VoltLogApp).container
         lifecycleScope.launch {
@@ -41,6 +66,7 @@ class MainActivity : ComponentActivity() {
             val settings by container.settingsRepository.settingsFlow.collectAsStateWithLifecycle(
                 initialValue = VoltLogSettings(themeMode = initialThemeMode)
             )
+            val shortcutAction by pendingShortcutAction.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val useDarkBars = when (settings.themeMode) {
                 AppThemeMode.DARK, AppThemeMode.OLED_BLACK -> true
@@ -59,7 +85,11 @@ class MainActivity : ComponentActivity() {
             }
 
             VoltLogTheme(themeMode = settings.themeMode) {
-                VoltLogNavHost(container = container)
+                VoltLogNavHost(
+                    container = container,
+                    shortcutAction = shortcutAction,
+                    onConsumeShortcutAction = { pendingShortcutAction.value = null }
+                )
             }
         }
     }

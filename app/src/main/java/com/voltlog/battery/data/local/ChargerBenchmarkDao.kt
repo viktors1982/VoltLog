@@ -21,6 +21,9 @@ interface ChargerBenchmarkDao {
     @Query("SELECT COUNT(*) FROM charger_benchmarks")
     fun observeCount(): Flow<Int>
 
+    @Query("SELECT * FROM charger_benchmarks WHERE timestampMs = :timestampMs AND label = :label LIMIT 1")
+    suspend fun findDuplicate(timestampMs: Long, label: String): ChargerBenchmarkEntity?
+
     @Query("DELETE FROM charger_benchmarks WHERE id = :id")
     suspend fun deleteById(id: Long)
 

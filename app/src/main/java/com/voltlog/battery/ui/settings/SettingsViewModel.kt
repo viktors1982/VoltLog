@@ -12,18 +12,24 @@ import com.voltlog.battery.VoltLogContainer
 import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
+import com.voltlog.battery.data.model.EnergyCurrency
+import com.voltlog.battery.data.model.HudMetricMode
+import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.data.repository.BatteryRepository
+import com.voltlog.battery.domain.ArchiveImportResult
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.monitor.PrivilegedBatteryInfo
 import com.voltlog.battery.monitor.VoltLogTileService
+import com.voltlog.battery.util.AppShortcutsManager
 import com.voltlog.battery.widget.VoltLogGlanceWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -33,6 +39,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ExportType(val mimeType: String) {
     SAMPLES_CSV("text/csv"),
@@ -47,6 +54,11 @@ sealed interface ExportEvent {
     data class Error(val message: String) : ExportEvent
 }
 
+sealed interface ImportEvent {
+    data class Success(val result: ArchiveImportResult) : ImportEvent
+    data class Error(val message: String) : ImportEvent
+}
+
 data class SettingsUiState(
     val settings: VoltLogSettings = VoltLogSettings(),
     val liveReading: LiveBatteryReading? = null,
@@ -54,6 +66,7 @@ data class SettingsUiState(
     val sampleCount: Int = 0,
     val sessionCount: Int = 0,
     val isExporting: Boolean = false,
+    val isImporting: Boolean = false,
     val privilegedBatteryInfo: PrivilegedBatteryInfo = PrivilegedBatteryInfo(false)
 )
 
@@ -66,7 +79,11 @@ class SettingsViewModel(
     private val _exportEvents = MutableSharedFlow<ExportEvent>(extraBufferCapacity = 1)
     val exportEvents: SharedFlow<ExportEvent> = _exportEvents.asSharedFlow()
 
+    private val _importEvents = MutableSharedFlow<ImportEvent>(extraBufferCapacity = 1)
+    val importEvents: SharedFlow<ImportEvent> = _importEvents.asSharedFlow()
+
     private val _isExporting = MutableStateFlow(false)
+    private val _isImporting = MutableStateFlow(false)
     private val _privilegedInfo = MutableStateFlow(PrivilegedBatteryInfo(false))
 
     private val coreSettingsFlow = combine(
@@ -88,10 +105,12 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = combine(
         coreSettingsFlow,
         _isExporting,
+        _isImporting,
         _privilegedInfo
-    ) { base, exporting, privInfo ->
+    ) { base, exporting, importing, privInfo ->
         base.copy(
             isExporting = exporting,
+            isImporting = importing,
             privilegedBatteryInfo = privInfo
         )
     }.stateIn(
@@ -249,10 +268,99 @@ class SettingsViewModel(
         }
     }
 
+    fun setFloatingHudMetricMode(mode: HudMetricMode) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingHudMetricMode(mode)
+        }
+    }
+
+    fun setFloatingHudSizeMode(mode: HudSizeMode) {
+        viewModelScope.launch {
+            settingsRepository.setFloatingHudSizeMode(mode)
+        }
+    }
+
+    fun setFullChargeAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFullChargeAlertEnabled(enabled)
+        }
+    }
+
+    fun setSlowChargerAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setSlowChargerAlertEnabled(enabled)
+        }
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setQuietHoursEnabled(enabled)
+        }
+    }
+
+    fun setQuietHoursStartHour(hour: Int) {
+        viewModelScope.launch {
+            settingsRepository.setQuietHoursStartHour(hour)
+        }
+    }
+
+    fun setQuietHoursEndHour(hour: Int) {
+        viewModelScope.launch {
+            settingsRepository.setQuietHoursEndHour(hour)
+        }
+    }
+
+    fun setQuietHoursBypassCriticalTemp(bypass: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setQuietHoursBypassCriticalTemp(bypass)
+        }
+    }
+
+    fun setEnergyCurrency(currency: EnergyCurrency) {
+        viewModelScope.launch {
+            settingsRepository.setEnergyCurrency(currency)
+        }
+    }
+
+    fun setElectricityPriceCentsPerKwh(cents: Int) {
+        viewModelScope.launch {
+            settingsRepository.setElectricityPriceCentsPerKwh(cents)
+        }
+    }
+
+    fun setLongevityGoalPercent(percent: Int) {
+        viewModelScope.launch {
+            settingsRepository.setLongevityGoalPercent(percent)
+        }
+    }
+
+    fun importJsonBackup(context: Context, uri: Uri) {
+        if (!_isImporting.compareAndSet(expect = false, update = true)) return
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            try {
+                val jsonText = withContext(Dispatchers.IO) {
+                    appCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                        readUtf8Bounded(stream, MAX_IMPORT_BYTES)
+                    } ?: error("Unable to read selected file")
+                }
+                val result = batteryRepository.importJsonArchive(jsonText)
+                _importEvents.emit(ImportEvent.Success(result))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _importEvents.emit(ImportEvent.Error(err.message ?: "Invalid backup JSON"))
+            } finally {
+                _isImporting.value = false
+            }
+        }
+    }
+
     fun onLanguageChanged(context: Context) {
         val appCtx = context.applicationContext
         BatteryMonitorService.refreshLocaleIfRunning(appCtx, batteryRepository.isServiceRunning.value)
         VoltLogTileService.requestRefresh(appCtx)
+        AppShortcutsManager.refreshShortcuts(appCtx)
         applicationScope.launch {
             VoltLogGlanceWidget.updateIfPlaced(appCtx)
         }
@@ -311,6 +419,24 @@ class SettingsViewModel(
     }
 
     companion object {
+        internal const val MAX_IMPORT_BYTES = 24 * 1024 * 1024 // 24 MB safety cap against OOM
+
+        internal fun readUtf8Bounded(stream: java.io.InputStream, maxBytes: Int = MAX_IMPORT_BYTES): String {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("Backup file exceeds ${maxBytes / (1024 * 1024)} MB limit")
+                }
+                out.write(buf, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
         fun factory(container: VoltLogContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(

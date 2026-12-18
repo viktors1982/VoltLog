@@ -67,6 +67,7 @@ import com.voltlog.battery.data.model.AnalyticsRange
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.BatteryHealthReport
 import com.voltlog.battery.domain.HealthConfidence
+import com.voltlog.battery.domain.InternalResistanceEstimate
 import com.voltlog.battery.domain.ModeAggregateSummary
 import com.voltlog.battery.domain.NetworkDrainComparison
 import com.voltlog.battery.domain.OvernightScorecard
@@ -81,6 +82,7 @@ import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.TemperatureHistoryChart
 import com.voltlog.battery.ui.components.healthConfidenceLabel
 import com.voltlog.battery.ui.components.networkTypeLabel
+import com.voltlog.battery.ui.components.resistanceConditionLabel
 import com.voltlog.battery.ui.dashboard.ReportCardShareEvent
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
 import java.util.Locale
@@ -157,14 +159,41 @@ fun AnalyticsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Phase 1B: Multi-session Battery Health & Wear card
+            // v2.2: Smart Battery Insights Feed
+            if (state.insights.isNotEmpty()) {
+                item {
+                    SmartInsightsCard(
+                        insights = state.insights,
+                        temperatureUnit = state.temperatureUnit
+                    )
+                }
+            }
+
+            // Phase 1B + v2.2: Multi-session Battery Health, Wear & Internal Resistance
             val healthReport = state.healthReport
             if (healthReport != null) {
                 item {
                     BatteryHealthCard(
                         report = healthReport,
-                        designCapacityMah = state.designCapacityMah
+                        designCapacityMah = state.designCapacityMah,
+                        internalResistance = state.internalResistance
                     )
+                }
+            }
+
+            // v2.2: Battery Longevity Coach & 80% Habit Streak
+            val coach = state.longevityCoach
+            if (coach != null) {
+                item {
+                    LongevityCoachCard(report = coach)
+                }
+            }
+
+            // v2.2: 7-Day Daily SoT & Charge Breakdown
+            val weekly = state.weeklyBreakdown
+            if (weekly != null) {
+                item {
+                    WeeklyBreakdownCard(breakdown = weekly)
                 }
             }
 
@@ -197,6 +226,28 @@ fun AnalyticsScreen(
                             label = { Text(text = stringResource(labelRes)) }
                         )
                     }
+                }
+            }
+
+            // v2.2: Thermal Exposure & Longevity Score (range-filtered)
+            val thermal = state.thermalExposure
+            if (thermal != null) {
+                item {
+                    ThermalExposureCard(
+                        report = thermal,
+                        temperatureUnit = state.temperatureUnit
+                    )
+                }
+            }
+
+            // v2.2: Electricity Cost, kWh & CO2 Tracker (range-filtered)
+            val energyCost = state.energyCost
+            if (energyCost != null) {
+                item {
+                    EnergyCostCard(
+                        summary = energyCost,
+                        currency = state.energyCurrency
+                    )
                 }
             }
 
@@ -346,7 +397,8 @@ fun AnalyticsScreen(
 @Composable
 private fun BatteryHealthCard(
     report: BatteryHealthReport,
-    designCapacityMah: Int
+    designCapacityMah: Int,
+    internalResistance: InternalResistanceEstimate? = null
 ) {
     val semantic = LocalVoltLogColors.current
     val confidenceColor = when (report.confidence) {
@@ -468,6 +520,25 @@ private fun BatteryHealthCard(
                 value = stringResource(R.string.health_wear_cycles_value, report.estimatedWearCycles30d),
                 valueColor = if (report.estimatedWearCycles30d > 20.0) semantic.tempAmber else semantic.charging
             )
+
+            if (internalResistance != null) {
+                val rColor = FormatUtils.resistanceConditionColor(internalResistance.condition, semantic)
+                val rInt = kotlin.math.round(internalResistance.medianMilliohms).toInt()
+                val sagInt = kotlin.math.round(internalResistance.voltageSagPerAmpMv).toInt()
+                KeyValueRow(
+                    label = stringResource(R.string.health_internal_resistance),
+                    value = "${resistanceConditionLabel(internalResistance.condition)} • ${
+                        pluralStringResource(
+                            R.plurals.health_voltage_sag_format,
+                            internalResistance.pairCount,
+                            rInt,
+                            sagInt,
+                            internalResistance.pairCount
+                        )
+                    }",
+                    valueColor = rColor
+                )
+            }
 
             Text(
                 text = stringResource(R.string.health_80_tip),

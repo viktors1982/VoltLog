@@ -254,8 +254,51 @@ class ChargerBenchmarkComparisonTest {
         // Device name deduplication & zero-rate report card formatting
         assertEquals("Google Pixel 10 Pro XL", FormatUtils.formatDeviceName("Google", "Pixel 10 Pro XL"))
         assertEquals("OnePlus 13", FormatUtils.formatDeviceName("OnePlus", "OnePlus 13"))
-        assertEquals("0.0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 1))
-        assertEquals("-8.5 %/h", BatteryReportCardRenderer.formatNegativeRate(8.5, decimals = 1))
+        assertEquals("0.0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 1, locale = Locale.US))
+        assertEquals("-8.5 %/h", BatteryReportCardRenderer.formatNegativeRate(8.5, decimals = 1, locale = Locale.US))
+        val lvLocale = Locale.forLanguageTag("lv-LV")
+        assertEquals("0,0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 1, locale = lvLocale))
+        assertEquals("-8,5 %/h", BatteryReportCardRenderer.formatNegativeRate(8.5, decimals = 1, locale = lvLocale))
+    }
+
+    @Test
+    fun formatNegativeRate_respectsExplicitAndDefaultLocalesAndEdgeValues() {
+        val lvLocale = Locale.forLanguageTag("lv-LV")
+
+        // Non-finite and near-zero edge cases
+        assertEquals("—", BatteryReportCardRenderer.formatNegativeRate(Double.NaN, decimals = 1, locale = Locale.US))
+        assertEquals("—", BatteryReportCardRenderer.formatNegativeRate(Double.POSITIVE_INFINITY, decimals = 2, locale = lvLocale))
+        assertEquals("—", BatteryReportCardRenderer.formatNegativeRate(Double.NEGATIVE_INFINITY, decimals = 1, locale = Locale.US))
+        assertEquals("0.0 %/h", BatteryReportCardRenderer.formatNegativeRate(-0.04, decimals = 1, locale = Locale.US))
+        assertEquals("0,0 %/h", BatteryReportCardRenderer.formatNegativeRate(-0.04, decimals = 1, locale = lvLocale))
+        assertEquals("0.00 %/h", BatteryReportCardRenderer.formatNegativeRate(-0.004, decimals = 2, locale = Locale.US))
+        assertEquals("0,00 %/h", BatteryReportCardRenderer.formatNegativeRate(0.004, decimals = 2, locale = lvLocale))
+        assertEquals("-0.75 %/h", BatteryReportCardRenderer.formatNegativeRate(-0.75, decimals = 2, locale = Locale.US))
+        assertEquals("-0,75 %/h", BatteryReportCardRenderer.formatNegativeRate(0.75, decimals = 2, locale = lvLocale))
+
+        // Generalized decimals: 0, 3, negative, and > 6 clamping without -0 or exceptions
+        assertEquals("0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.4, decimals = 0, locale = Locale.US))
+        assertEquals("0 %/h", BatteryReportCardRenderer.formatNegativeRate(-0.4, decimals = 0, locale = lvLocale))
+        assertEquals("-1 %/h", BatteryReportCardRenderer.formatNegativeRate(0.6, decimals = 0, locale = Locale.US))
+        assertEquals("-0.004 %/h", BatteryReportCardRenderer.formatNegativeRate(0.004, decimals = 3, locale = Locale.US))
+        assertEquals("-0,004 %/h", BatteryReportCardRenderer.formatNegativeRate(0.004, decimals = 3, locale = lvLocale))
+        assertEquals("0.000 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0004, decimals = 3, locale = Locale.US))
+        assertEquals("-1 %/h", BatteryReportCardRenderer.formatNegativeRate(1.0, decimals = -1, locale = Locale.US))
+        assertEquals("0.000000 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 10, locale = Locale.US))
+
+        // Default locale parameter follows Locale.getDefault() cleanly across en_US and lv_LV
+        val orig = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            assertEquals("0.0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 1))
+            assertEquals("-8.5 %/h", BatteryReportCardRenderer.formatNegativeRate(8.5, decimals = 1))
+
+            Locale.setDefault(lvLocale)
+            assertEquals("0,0 %/h", BatteryReportCardRenderer.formatNegativeRate(0.0, decimals = 1))
+            assertEquals("-8,5 %/h", BatteryReportCardRenderer.formatNegativeRate(8.5, decimals = 1))
+        } finally {
+            Locale.setDefault(orig)
+        }
     }
 
     private fun benchmark(

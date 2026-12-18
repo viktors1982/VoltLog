@@ -3,6 +3,7 @@ package com.voltlog.battery.ui.components
 import com.voltlog.battery.data.model.BatteryChargeStatus
 import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.DetectedPolarity
+import com.voltlog.battery.data.model.EnergyCurrency
 import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
@@ -107,5 +108,34 @@ class TemperatureUnitFormatTest {
             "-4.8W • 95.0°F • 72%",
             FloatingHudOverlay.formatHudText(reading, TemperatureUnit.FAHRENHEIT)
         )
+    }
+
+    @Test
+    fun formatDecimalHelpers_respectExplicitLocaleAndClampNegativeZero() {
+        val lvLocale = Locale.forLanguageTag("lv-LV")
+
+        assertEquals("+12.50 W", FormatUtils.formatSignedWatts(12.5, locale = Locale.US))
+        assertEquals("+12,50 W", FormatUtils.formatSignedWatts(12.5, locale = lvLocale))
+        assertEquals("0.00 W", FormatUtils.formatSignedWatts(-0.001, locale = Locale.US))
+        assertEquals("4.25 W", FormatUtils.formatAbsWatts(-4.25, locale = Locale.US))
+        assertEquals("4,25 W", FormatUtils.formatAbsWatts(-4.25, locale = lvLocale))
+        assertEquals("4.125 V", FormatUtils.formatVoltageV(4125, locale = Locale.US))
+        assertEquals("4,125 V", FormatUtils.formatVoltageV(4125, locale = lvLocale))
+        assertEquals("-8.50 %/h", FormatUtils.formatRatePctPerHour(-8.5, locale = Locale.US))
+        assertEquals("-8,50 %/h", FormatUtils.formatRatePctPerHour(-8.5, locale = lvLocale))
+        assertEquals("0.00 %/h", FormatUtils.formatRatePctPerHour(-0.001, locale = Locale.US))
+        assertEquals("95%", FormatUtils.formatPercent(95.0, locale = Locale.US))
+        assertEquals("0%", FormatUtils.formatPercent(-0.1, locale = lvLocale))
+
+        assertEquals("€0.00", FormatUtils.formatCurrency(-0.001, EnergyCurrency.EUR, Locale.US))
+        assertEquals("€0,00", FormatUtils.formatCurrency(-0.001, EnergyCurrency.EUR, lvLocale))
+        assertEquals("-€1.25", FormatUtils.formatCurrency(-1.25, EnergyCurrency.EUR, Locale.US))
+        assertEquals("$2.40", FormatUtils.formatCurrency(2.4, EnergyCurrency.USD, Locale.US))
+        assertEquals("€2,40", FormatUtils.formatCurrency(2.4, EnergyCurrency.EUR, lvLocale))
+
+        assertEquals("0 g CO₂", FormatUtils.formatCo2Grams(-0.1, Locale.US))
+        assertEquals("250 g CO₂", FormatUtils.formatCo2Grams(250.0, Locale.US))
+        assertEquals("1.25 kg CO₂", FormatUtils.formatCo2Grams(1250.0, Locale.US))
+        assertEquals("1,25 kg CO₂", FormatUtils.formatCo2Grams(1250.0, lvLocale))
     }
 }

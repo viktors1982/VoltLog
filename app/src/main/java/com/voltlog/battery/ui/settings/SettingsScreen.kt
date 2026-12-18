@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -93,6 +94,9 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
+import com.voltlog.battery.data.model.EnergyCurrency
+import com.voltlog.battery.data.model.HudMetricMode
+import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.monitor.BatteryMonitorService
@@ -103,6 +107,8 @@ import com.voltlog.battery.ui.components.SectionHeader
 import com.voltlog.battery.ui.components.StatusPillBadge
 import com.voltlog.battery.ui.components.detectedPolarityLabel
 import com.voltlog.battery.ui.components.healthStateLabel
+import com.voltlog.battery.ui.components.hudMetricModeLabel
+import com.voltlog.battery.ui.components.hudSizeModeLabel
 import com.voltlog.battery.ui.components.temperatureUnitLabel
 import com.voltlog.battery.ui.components.themeModeLabel
 import com.voltlog.battery.ui.theme.LocalVoltLogColors
@@ -142,12 +148,18 @@ fun SettingsScreen(
     var capacityInput by remember(state.settings.designCapacityMah) {
         mutableStateOf(state.settings.designCapacityMah.toString())
     }
+    var priceInput by remember(state.settings.electricityPriceCentsPerKwh) {
+        mutableStateOf(
+            String.format(java.util.Locale.US, "%.2f", state.settings.electricityPricePerKwh)
+        )
+    }
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
 
     val successMsg = stringResource(R.string.export_success)
     val emptyMsg = stringResource(R.string.export_empty)
     val errorPrefix = stringResource(R.string.export_error)
+    val importErrorPrefix = stringResource(R.string.import_error_prefix)
     val savedMsg = stringResource(R.string.setting_saved)
     val clearedMsg = stringResource(R.string.data_cleared)
     val copiedMsg = stringResource(R.string.copied_to_clipboard)
@@ -156,6 +168,14 @@ fun SettingsScreen(
     val testAlertBlockedMsg = stringResource(R.string.alert_test_blocked)
     val openSettingsLabel = stringResource(R.string.action_open_settings)
     val openLinkFailedMsg = stringResource(R.string.action_open_link_failed)
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importJsonBackup(context, uri)
+        }
+    }
 
     fun showBlockedAlertSnackbar(status: BatteryMonitorService.AlertDeliveryStatus) {
         coroutineScope.launch {
@@ -255,6 +275,34 @@ fun SettingsScreen(
 
                 is ExportEvent.Error -> {
                     snackbarHostState.showSnackbar("$errorPrefix: ${event.message}")
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.importEvents.collect { event ->
+            when (event) {
+                is ImportEvent.Success -> {
+                    val r = event.result
+                    val skipped = r.skippedDuplicateSessions + r.skippedDuplicateSamples + r.skippedDuplicateBenchmarks
+                    val res = context.resources
+                    val sessionsStr = res.getQuantityString(R.plurals.import_sessions_count, r.importedSessions, r.importedSessions)
+                    val samplesStr = res.getQuantityString(R.plurals.import_samples_count, r.importedSamples, r.importedSamples)
+                    val benchmarksStr = res.getQuantityString(R.plurals.import_benchmarks_count, r.importedBenchmarks, r.importedBenchmarks)
+                    val skippedStr = res.getQuantityString(R.plurals.import_skipped_count, skipped, skipped)
+                    snackbarHostState.showSnackbar(
+                        context.getString(
+                            R.string.import_success_summary,
+                            sessionsStr,
+                            samplesStr,
+                            benchmarksStr,
+                            skippedStr
+                        )
+                    )
+                }
+                is ImportEvent.Error -> {
+                    snackbarHostState.showSnackbar("$importErrorPrefix: ${event.message}")
                 }
             }
         }
@@ -436,13 +484,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 1. Smart Alerts & Protection (Phase 1A)
+            // 1. Smart Alerts & Protection (Phase 1A + v2.2 Quiet Hours & Slow/Full Alerts)
             item {
                 val anyAlertEnabled = state.settings.chargeAlarmEnabled ||
                     state.settings.lowBatteryAlarmEnabled ||
                     state.settings.highTempAlarmEnabled ||
                     state.settings.coldChargeWarningEnabled ||
-                    state.settings.thermalThrottleAlertEnabled
+                    state.settings.thermalThrottleAlertEnabled ||
+                    state.settings.fullChargeAlertEnabled ||
+                    state.settings.slowChargerAlertEnabled
                 val tempUnit = state.settings.temperatureUnit
 
                 SectionHeader(title = stringResource(R.string.section_alerts))
@@ -599,6 +649,87 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setThermalThrottleAlertEnabled(it) }
                     )
 
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_full_charge_alert),
+                        subtitle = stringResource(R.string.setting_full_charge_alert_desc),
+                        checked = state.settings.fullChargeAlertEnabled,
+                        onCheckedChange = { viewModel.setFullChargeAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_slow_charger_alert),
+                        subtitle = stringResource(R.string.setting_slow_charger_alert_desc),
+                        checked = state.settings.slowChargerAlertEnabled,
+                        onCheckedChange = { viewModel.setSlowChargerAlertEnabled(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    AlertSwitchRow(
+                        title = stringResource(R.string.setting_quiet_hours),
+                        subtitle = stringResource(R.string.setting_quiet_hours_desc),
+                        checked = state.settings.quietHoursEnabled,
+                        onCheckedChange = { viewModel.setQuietHoursEnabled(it) }
+                    )
+                    if (state.settings.quietHoursEnabled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.setting_quiet_hours_start),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(21, 22, 23, 0).forEach { h ->
+                                FilterChip(
+                                    selected = state.settings.quietHoursStartHour == h,
+                                    onClick = { viewModel.setQuietHoursStartHour(h) },
+                                    label = { Text(String.format(java.util.Locale.US, "%02d:00", h)) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.setting_quiet_hours_end),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(6, 7, 8, 9).forEach { h ->
+                                FilterChip(
+                                    selected = state.settings.quietHoursEndHour == h,
+                                    onClick = { viewModel.setQuietHoursEndHour(h) },
+                                    label = { Text(String.format(java.util.Locale.US, "%02d:00", h)) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        AlertSwitchRow(
+                            title = stringResource(R.string.setting_quiet_hours_bypass_temp),
+                            subtitle = stringResource(R.string.setting_quiet_hours_bypass_temp_desc),
+                            checked = state.settings.quietHoursBypassCriticalTemp,
+                            onCheckedChange = { viewModel.setQuietHoursBypassCriticalTemp(it) }
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
@@ -720,6 +851,42 @@ fun SettingsScreen(
                             checked = state.settings.floatingHudPassThrough,
                             onCheckedChange = { viewModel.setFloatingHudPassThrough(it) }
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.setting_hud_metric_mode),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            HudMetricMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.settings.floatingHudMetricMode == mode,
+                                    onClick = { viewModel.setFloatingHudMetricMode(mode) },
+                                    label = { Text(hudMetricModeLabel(mode)) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.setting_hud_size_mode),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            HudSizeMode.entries.forEach { size ->
+                                FilterChip(
+                                    selected = state.settings.floatingHudSizeMode == size,
+                                    onClick = { viewModel.setFloatingHudSizeMode(size) },
+                                    label = { Text(hudSizeModeLabel(size)) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -733,7 +900,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.isExporting) {
+                    if (state.isExporting || state.isImporting) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -744,7 +911,9 @@ fun SettingsScreen(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = stringResource(R.string.export_in_progress),
+                                text = stringResource(
+                                    if (state.isImporting) R.string.import_in_progress else R.string.export_in_progress
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = semantic.charging
                             )
@@ -753,7 +922,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { viewModel.export(context, ExportType.SAMPLES_CSV) },
-                        enabled = !state.isExporting,
+                        enabled = !state.isExporting && !state.isImporting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -767,7 +936,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = { viewModel.export(context, ExportType.SESSIONS_CSV) },
-                        enabled = !state.isExporting,
+                        enabled = !state.isExporting && !state.isImporting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -781,7 +950,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     FilledTonalButton(
                         onClick = { viewModel.export(context, ExportType.BENCHMARKS_CSV) },
-                        enabled = !state.isExporting,
+                        enabled = !state.isExporting && !state.isImporting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -795,7 +964,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { viewModel.export(context, ExportType.JSON_ARCHIVE) },
-                        enabled = !state.isExporting,
+                        enabled = !state.isExporting && !state.isImporting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -805,6 +974,112 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = stringResource(R.string.export_json))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        enabled = !state.isExporting && !state.isImporting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                if (state.isImporting) R.string.import_in_progress else R.string.import_json_button
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 3b. Energy Tariff & Longevity Goal (v2.2)
+            item {
+                SectionHeader(title = stringResource(R.string.section_energy_longevity_prefs))
+                SettingsCard {
+                    Text(
+                        text = stringResource(R.string.setting_currency),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        EnergyCurrency.entries.forEach { cur ->
+                            FilterChip(
+                                selected = state.settings.energyCurrency == cur,
+                                onClick = { viewModel.setEnergyCurrency(cur) },
+                                label = { Text("${cur.symbol} ${cur.code}") }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.setting_electricity_price),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = priceInput,
+                            onValueChange = { input ->
+                                priceInput = input.filter { it.isDigit() || it == '.' || it == ',' }.take(6)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                            prefix = { Text(state.settings.energyCurrency.symbol) },
+                            suffix = { Text("/kWh") }
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val parsed = priceInput.replace(',', '.').toDoubleOrNull()
+                                if (parsed != null && parsed.isFinite()) {
+                                    val cents = kotlin.math.round(parsed * 100.0).toInt().coerceIn(1, 500)
+                                    priceInput = String.format(java.util.Locale.US, "%.2f", cents / 100.0)
+                                    viewModel.setElectricityPriceCentsPerKwh(cents)
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(savedMsg)
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(text = stringResource(R.string.action_save))
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    )
+
+                    Text(
+                        text = stringResource(R.string.setting_longevity_goal),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(75, 80, 85, 90).forEach { goal ->
+                            FilterChip(
+                                selected = state.settings.longevityGoalPercent == goal,
+                                onClick = { viewModel.setLongevityGoalPercent(goal) },
+                                label = { Text("$goal%") }
+                            )
+                        }
                     }
                 }
             }

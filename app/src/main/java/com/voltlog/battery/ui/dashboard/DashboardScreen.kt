@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Info
@@ -86,16 +87,19 @@ import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
+import com.voltlog.battery.domain.ChargingClassification
 import com.voltlog.battery.domain.SinceLastChargeAnchorType
 import com.voltlog.battery.domain.SinceLastChargeStats
 import com.voltlog.battery.monitor.BatteryMonitorService
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkSheet
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
+import com.voltlog.battery.ui.calculator.BatteryCalculatorSheet
 import com.voltlog.battery.ui.components.ChartCardContainer
 import com.voltlog.battery.ui.components.FormatUtils
 import com.voltlog.battery.ui.components.LiveCurrentWaveformChart
 import com.voltlog.battery.ui.components.MetricTileCard
 import com.voltlog.battery.ui.components.StatusPillBadge
+import com.voltlog.battery.ui.components.chargingTierLabel
 import com.voltlog.battery.ui.components.healthStateLabel
 import com.voltlog.battery.ui.components.plugTypeLabel
 import com.voltlog.battery.ui.components.sessionModeLabel
@@ -110,7 +114,11 @@ import kotlin.math.roundToInt
 fun DashboardScreen(
     viewModel: DashboardViewModel,
     benchmarkViewModel: ChargerBenchmarkViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openBenchmarkTrigger: Int = 0,
+    openCalculatorTrigger: Int = 0,
+    onConsumeBenchmarkTrigger: () -> Unit = {},
+    onConsumeCalculatorTrigger: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -118,6 +126,20 @@ fun DashboardScreen(
 
     var isIgnoringBatteryOpt by remember { mutableStateOf(checkIgnoringBatteryOpt(context)) }
     var showBenchmarkSheet by remember { mutableStateOf(false) }
+    var showCalculatorSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openBenchmarkTrigger) {
+        if (openBenchmarkTrigger > 0) {
+            showBenchmarkSheet = true
+            onConsumeBenchmarkTrigger()
+        }
+    }
+    LaunchedEffect(openCalculatorTrigger) {
+        if (openCalculatorTrigger > 0) {
+            showCalculatorSheet = true
+            onConsumeCalculatorTrigger()
+        }
+    }
     var interruptionDismissedForSession by remember(state.settings.lastInterruptionTimestampMs) {
         mutableStateOf(false)
     }
@@ -190,6 +212,12 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { showCalculatorSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Calculate,
+                            contentDescription = stringResource(R.string.calc_title)
+                        )
+                    }
                     IconButton(onClick = { viewModel.shareReportCard(context) }) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
@@ -281,7 +309,8 @@ fun DashboardScreen(
                     etaFull = state.eta.minutesToFull,
                     eta80 = state.eta.minutesTo80,
                     etaEmpty = state.eta.minutesToEmpty,
-                    dualCellMode = state.settings.dualCellMode
+                    dualCellMode = state.settings.dualCellMode,
+                    chargingClassification = state.chargingClassification
                 )
             }
 
@@ -307,7 +336,8 @@ fun DashboardScreen(
 
             item {
                 ChargerBenchmarkLaunchCard(
-                    onOpenBenchmark = { showBenchmarkSheet = true }
+                    onOpenBenchmark = { showBenchmarkSheet = true },
+                    onOpenCalculator = { showCalculatorSheet = true }
                 )
             }
 
@@ -350,11 +380,36 @@ fun DashboardScreen(
             onDismiss = { showBenchmarkSheet = false }
         )
     }
+
+    if (showCalculatorSheet) {
+        val liveReading = state.reading
+        val livePowerW = liveReading?.powerW?.takeIf { it.isFinite() }
+        val liveDischargeW = if (liveReading?.mode == SessionMode.DISCHARGING_ACTIVE && livePowerW != null && livePowerW < 0.0) {
+            kotlin.math.abs(livePowerW)
+        } else {
+            null
+        }
+        val liveChargeW = if (liveReading?.mode == SessionMode.CHARGING && livePowerW != null && livePowerW > 1.0) {
+            livePowerW
+        } else {
+            null
+        }
+        BatteryCalculatorSheet(
+            currentLevelPercent = liveReading?.levelPercent ?: 50,
+            designCapacityMah = state.settings.designCapacityMah,
+            liveDrawWatts = liveDischargeW,
+            liveChargeWatts = liveChargeW,
+            savedBenchmarks = state.savedBenchmarks,
+            onDismiss = { showCalculatorSheet = false }
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChargerBenchmarkLaunchCard(
-    onOpenBenchmark: () -> Unit
+    onOpenBenchmark: () -> Unit,
+    onOpenCalculator: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -363,17 +418,13 @@ private fun ChargerBenchmarkLaunchCard(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(R.string.benchmark_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -385,15 +436,28 @@ private fun ChargerBenchmarkLaunchCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            FilledTonalButton(onClick = onOpenBenchmark) {
-                Icon(
-                    imageVector = Icons.Rounded.Bolt,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = stringResource(R.string.benchmark_open_button))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilledTonalButton(onClick = onOpenBenchmark) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = stringResource(R.string.benchmark_open_button))
+                }
+                FilledTonalButton(onClick = onOpenCalculator) {
+                    Icon(
+                        imageVector = Icons.Rounded.Calculate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = stringResource(R.string.calc_open_button))
+                }
             }
         }
     }
@@ -849,7 +913,8 @@ private fun HeroBatteryCard(
     etaFull: Long?,
     eta80: Long?,
     etaEmpty: Long?,
-    dualCellMode: Boolean = false
+    dualCellMode: Boolean = false,
+    chargingClassification: ChargingClassification? = null
 ) {
     val semantic = LocalVoltLogColors.current
     val mode = reading?.mode ?: SessionMode.DISCHARGING_ACTIVE
@@ -961,11 +1026,17 @@ private fun HeroBatteryCard(
             }
 
             val showThermalPill = reading != null && reading.thermalState != ThermalState.UNKNOWN
-            if (showThermalPill || dualCellMode) {
+            if (showThermalPill || dualCellMode || chargingClassification != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (chargingClassification != null) {
+                        StatusPillBadge(
+                            text = chargingTierLabel(chargingClassification.tier),
+                            color = FormatUtils.chargingTierColor(chargingClassification.tier, semantic)
+                        )
+                    }
                     if (reading != null && reading.thermalState != ThermalState.UNKNOWN) {
                         val thermalColor = FormatUtils.thermalColor(reading.thermalState, semantic)
                         val thermalLabel = thermalStateLabel(reading.thermalState)
@@ -987,6 +1058,25 @@ private fun HeroBatteryCard(
                             color = semantic.full
                         )
                     }
+                }
+            }
+
+            if (chargingClassification?.isCableBottleneckSuspected == true) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = semantic.tempAmber,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.charge_tier_cable_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.tempAmber
+                    )
                 }
             }
         }

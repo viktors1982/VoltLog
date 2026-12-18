@@ -15,6 +15,9 @@ import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.CurrentSignMode
 import com.voltlog.battery.data.model.CurrentUnitMode
 import com.voltlog.battery.data.model.DetectedPolarity
+import com.voltlog.battery.data.model.EnergyCurrency
+import com.voltlog.battery.data.model.HudMetricMode
+import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.StatusIconMode
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.domain.AlertThresholds
@@ -59,8 +62,22 @@ data class VoltLogSettings(
     val lastInterruptionTimestampMs: Long = 0L,
     val batteryOptBannerDismissed: Boolean = false,
     val firstLaunchTimestampMs: Long = 0L,
-    val reviewPromptDismissed: Boolean = false
+    val reviewPromptDismissed: Boolean = false,
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStartHour: Int = 23,
+    val quietHoursEndHour: Int = 7,
+    val quietHoursBypassCriticalTemp: Boolean = true,
+    val fullChargeAlertEnabled: Boolean = false,
+    val slowChargerAlertEnabled: Boolean = false,
+    val electricityPriceCentsPerKwh: Int = 22,
+    val energyCurrency: EnergyCurrency = EnergyCurrency.EUR,
+    val longevityGoalPercent: Int = 80,
+    val floatingHudMetricMode: HudMetricMode = HudMetricMode.POWER_TEMP,
+    val floatingHudSizeMode: HudSizeMode = HudSizeMode.NORMAL
 ) {
+    val electricityPricePerKwh: Double
+        get() = electricityPriceCentsPerKwh / 100.0
+
     fun toAlertThresholds(): AlertThresholds = AlertThresholds(
         chargeAlarmEnabled = chargeAlarmEnabled,
         chargeTargetPercent = chargeTargetPercent,
@@ -69,7 +86,13 @@ data class VoltLogSettings(
         highTempAlarmEnabled = highTempAlarmEnabled,
         highTempCelsius = highTempCelsius,
         coldChargeWarningEnabled = coldChargeWarningEnabled,
-        thermalThrottleAlertEnabled = thermalThrottleAlertEnabled
+        thermalThrottleAlertEnabled = thermalThrottleAlertEnabled,
+        fullChargeAlertEnabled = fullChargeAlertEnabled,
+        slowChargerAlertEnabled = slowChargerAlertEnabled,
+        quietHoursEnabled = quietHoursEnabled,
+        quietHoursStartHour = quietHoursStartHour,
+        quietHoursEndHour = quietHoursEndHour,
+        quietHoursBypassCriticalTemp = quietHoursBypassCriticalTemp
     )
 }
 
@@ -128,7 +151,24 @@ class SettingsRepository(private val context: Context) {
             lastInterruptionTimestampMs = (prefs[KEY_LAST_INTERRUPTION_MS] ?: 0L).coerceAtLeast(0L),
             batteryOptBannerDismissed = prefs[KEY_BATTERY_OPT_BANNER_DISMISSED] ?: false,
             firstLaunchTimestampMs = (prefs[KEY_FIRST_LAUNCH_MS] ?: 0L).coerceAtLeast(0L),
-            reviewPromptDismissed = prefs[KEY_REVIEW_PROMPT_DISMISSED] ?: false
+            reviewPromptDismissed = prefs[KEY_REVIEW_PROMPT_DISMISSED] ?: false,
+            quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: false,
+            quietHoursStartHour = (prefs[KEY_QUIET_HOURS_START_HOUR] ?: 23).coerceIn(0, 23),
+            quietHoursEndHour = (prefs[KEY_QUIET_HOURS_END_HOUR] ?: 7).coerceIn(0, 23),
+            quietHoursBypassCriticalTemp = prefs[KEY_QUIET_HOURS_BYPASS_CRITICAL] ?: true,
+            fullChargeAlertEnabled = prefs[KEY_FULL_CHARGE_ALERT_ENABLED] ?: false,
+            slowChargerAlertEnabled = prefs[KEY_SLOW_CHARGER_ALERT_ENABLED] ?: false,
+            electricityPriceCentsPerKwh = (prefs[KEY_ELECTRICITY_PRICE_CENTS] ?: 22).coerceIn(1, 500),
+            energyCurrency = prefs[KEY_ENERGY_CURRENCY]
+                ?.let { runCatching { EnergyCurrency.valueOf(it) }.getOrNull() }
+                ?: EnergyCurrency.EUR,
+            longevityGoalPercent = (prefs[KEY_LONGEVITY_GOAL_PCT] ?: 80).coerceIn(70, 95),
+            floatingHudMetricMode = prefs[KEY_FLOATING_HUD_METRIC_MODE]
+                ?.let { runCatching { HudMetricMode.valueOf(it) }.getOrNull() }
+                ?: HudMetricMode.POWER_TEMP,
+            floatingHudSizeMode = prefs[KEY_FLOATING_HUD_SIZE_MODE]
+                ?.let { runCatching { HudSizeMode.valueOf(it) }.getOrNull() }
+                ?: HudSizeMode.NORMAL
         )
     }
 
@@ -286,6 +326,50 @@ class SettingsRepository(private val context: Context) {
         context.voltLogDataStore.edit { it[KEY_REVIEW_PROMPT_DISMISSED] = dismissed }
     }
 
+    suspend fun setQuietHoursEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_QUIET_HOURS_ENABLED] = enabled }
+    }
+
+    suspend fun setQuietHoursStartHour(hour: Int) {
+        context.voltLogDataStore.edit { it[KEY_QUIET_HOURS_START_HOUR] = hour.coerceIn(0, 23) }
+    }
+
+    suspend fun setQuietHoursEndHour(hour: Int) {
+        context.voltLogDataStore.edit { it[KEY_QUIET_HOURS_END_HOUR] = hour.coerceIn(0, 23) }
+    }
+
+    suspend fun setQuietHoursBypassCriticalTemp(bypass: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_QUIET_HOURS_BYPASS_CRITICAL] = bypass }
+    }
+
+    suspend fun setFullChargeAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_FULL_CHARGE_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setSlowChargerAlertEnabled(enabled: Boolean) {
+        context.voltLogDataStore.edit { it[KEY_SLOW_CHARGER_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setElectricityPriceCentsPerKwh(cents: Int) {
+        context.voltLogDataStore.edit { it[KEY_ELECTRICITY_PRICE_CENTS] = cents.coerceIn(1, 500) }
+    }
+
+    suspend fun setEnergyCurrency(currency: EnergyCurrency) {
+        context.voltLogDataStore.edit { it[KEY_ENERGY_CURRENCY] = currency.name }
+    }
+
+    suspend fun setLongevityGoalPercent(percent: Int) {
+        context.voltLogDataStore.edit { it[KEY_LONGEVITY_GOAL_PCT] = percent.coerceIn(70, 95) }
+    }
+
+    suspend fun setFloatingHudMetricMode(mode: HudMetricMode) {
+        context.voltLogDataStore.edit { it[KEY_FLOATING_HUD_METRIC_MODE] = mode.name }
+    }
+
+    suspend fun setFloatingHudSizeMode(mode: HudSizeMode) {
+        context.voltLogDataStore.edit { it[KEY_FLOATING_HUD_SIZE_MODE] = mode.name }
+    }
+
     companion object {
         private const val THEME_CACHE_PREFS = "voltlog_theme_cache"
         private const val KEY_CACHED_THEME_MODE = "theme_mode"
@@ -322,6 +406,17 @@ class SettingsRepository(private val context: Context) {
         private val KEY_BATTERY_OPT_BANNER_DISMISSED = booleanPreferencesKey("battery_opt_banner_dismissed")
         private val KEY_FIRST_LAUNCH_MS = longPreferencesKey("first_launch_ms")
         private val KEY_REVIEW_PROMPT_DISMISSED = booleanPreferencesKey("review_prompt_dismissed")
+        private val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        private val KEY_QUIET_HOURS_START_HOUR = intPreferencesKey("quiet_hours_start_hour")
+        private val KEY_QUIET_HOURS_END_HOUR = intPreferencesKey("quiet_hours_end_hour")
+        private val KEY_QUIET_HOURS_BYPASS_CRITICAL = booleanPreferencesKey("quiet_hours_bypass_critical")
+        private val KEY_FULL_CHARGE_ALERT_ENABLED = booleanPreferencesKey("full_charge_alert_enabled")
+        private val KEY_SLOW_CHARGER_ALERT_ENABLED = booleanPreferencesKey("slow_charger_alert_enabled")
+        private val KEY_ELECTRICITY_PRICE_CENTS = intPreferencesKey("electricity_price_cents")
+        private val KEY_ENERGY_CURRENCY = stringPreferencesKey("energy_currency")
+        private val KEY_LONGEVITY_GOAL_PCT = intPreferencesKey("longevity_goal_percent")
+        private val KEY_FLOATING_HUD_METRIC_MODE = stringPreferencesKey("floating_hud_metric_mode")
+        private val KEY_FLOATING_HUD_SIZE_MODE = stringPreferencesKey("floating_hud_size_mode")
 
         private val FAHRENHEIT_COUNTRIES = setOf("US", "BS", "BZ", "KY", "PW")
 

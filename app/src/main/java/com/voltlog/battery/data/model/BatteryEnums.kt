@@ -103,3 +103,40 @@ enum class TemperatureUnit {
     CELSIUS,
     FAHRENHEIT
 }
+
+enum class HudMetricMode {
+    POWER_TEMP,
+    CURRENT_VOLT,
+    COMPACT_WATTS,
+    FULL_TELEMETRY
+}
+
+enum class HudSizeMode {
+    COMPACT,
+    NORMAL,
+    LARGE
+}
+
+enum class EnergyCurrency(val symbol: String, val code: String, val defaultPriceCentsPerKwh: Int) {
+    EUR("€", "EUR", 22),
+    USD("$", "USD", 16),
+    GBP("£", "GBP", 25)
+}
+
+enum class SessionPresetTag(val storageKey: String) {
+    NONE(""),
+    GAMING("GAMING"),
+    NAVIGATION("NAVIGATION"),
+    CAMERA("CAMERA"),
+    FAST_CHARGE("FAST_CHARGE"),
+    OVERNIGHT("OVERNIGHT"),
+    TRAVEL("TRAVEL"),
+    WORK("WORK");
+
+    companion object {
+        fun fromStorageKey(key: String?): SessionPresetTag {
+            if (key.isNullOrBlank()) return NONE
+            return entries.firstOrNull { it.storageKey.equals(key.trim(), ignoreCase = true) } ?: NONE
+        }
+    }
+}

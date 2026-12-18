@@ -7,14 +7,20 @@ import com.voltlog.battery.R
 import com.voltlog.battery.data.model.AppThemeMode
 import com.voltlog.battery.data.model.BatteryHealthState
 import com.voltlog.battery.data.model.DetectedPolarity
+import com.voltlog.battery.data.model.EnergyCurrency
+import com.voltlog.battery.data.model.HudMetricMode
+import com.voltlog.battery.data.model.HudSizeMode
 import com.voltlog.battery.data.model.NetworkTransportType
 import com.voltlog.battery.data.model.PlugType
 import com.voltlog.battery.data.model.SessionMode
+import com.voltlog.battery.data.model.SessionPresetTag
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.model.ThermalState
 import com.voltlog.battery.domain.BenchmarkGrade
+import com.voltlog.battery.domain.ChargingSpeedTier
 import com.voltlog.battery.domain.HealthConfidence
 import com.voltlog.battery.domain.OvernightGrade
+import com.voltlog.battery.domain.ResistanceCondition
 import com.voltlog.battery.ui.theme.DarkVoltLogSemanticColors
 import com.voltlog.battery.ui.theme.VoltLogSemanticColors
 import java.time.Instant
@@ -50,21 +56,31 @@ object FormatUtils {
         return "${abs(ma).roundToInt()} mA"
     }
 
-    fun formatSignedWatts(watts: Double?, showPlus: Boolean = true): String {
+    fun formatSignedWatts(
+        watts: Double?,
+        showPlus: Boolean = true,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (watts == null || !watts.isFinite()) return "—"
         val clean = if (abs(watts) < 0.005) 0.0 else watts
         val prefix = if (clean > 0.0 && showPlus) "+" else ""
-        return String.format(Locale.getDefault(), "%s%.2f W", prefix, clean)
+        return String.format(locale, "%s%.2f W", prefix, clean)
     }
 
-    fun formatAbsWatts(watts: Double?): String {
+    fun formatAbsWatts(
+        watts: Double?,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (watts == null || !watts.isFinite()) return "—"
-        return String.format(Locale.getDefault(), "%.2f W", abs(watts))
+        return String.format(locale, "%.2f W", abs(watts))
     }
 
-    fun formatVoltageV(voltageMv: Int): String {
+    fun formatVoltageV(
+        voltageMv: Int,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (voltageMv <= 0) return "—"
-        return String.format(Locale.getDefault(), "%.3f V", voltageMv / 1000.0)
+        return String.format(locale, "%.3f V", voltageMv / 1000.0)
     }
 
     fun formatTemp(
@@ -109,17 +125,23 @@ object FormatUtils {
 
     fun formatTempC(tempC: Double?): String = formatTemp(tempC, TemperatureUnit.CELSIUS)
 
-    fun formatRatePctPerHour(rate: Double?): String {
+    fun formatRatePctPerHour(
+        rate: Double?,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (rate == null || !rate.isFinite()) return "—"
         val clean = if (abs(rate) < 0.005) 0.0 else rate
         val prefix = if (clean > 0.0) "+" else ""
-        return String.format(Locale.getDefault(), "%s%.2f %%/h", prefix, clean)
+        return String.format(locale, "%s%.2f %%/h", prefix, clean)
     }
 
-    fun formatPercent(pct: Double?): String {
+    fun formatPercent(
+        pct: Double?,
+        locale: Locale = Locale.getDefault()
+    ): String {
         if (pct == null || !pct.isFinite()) return "—"
         val clean = if (abs(pct) < 0.5) 0.0 else pct
-        return String.format(Locale.getDefault(), "%.0f%%", clean)
+        return String.format(locale, "%.0f%%", clean)
     }
 
     fun formatMah(mah: Double?, signed: Boolean = false): String {
@@ -205,6 +227,52 @@ object FormatUtils {
             mdl.startsWith(mfr, ignoreCase = true) -> mdl
             else -> "$mfr $mdl"
         }
+    }
+
+    fun formatCurrency(
+        amount: Double?,
+        currency: EnergyCurrency,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (amount == null || !amount.isFinite()) return "—"
+        val clean = if (abs(amount) < 0.005) 0.0 else amount
+        val sign = if (clean < 0.0) "-" else ""
+        return String.format(locale, "%s%s%.2f", sign, currency.symbol, abs(clean))
+    }
+
+    fun formatCo2Grams(
+        grams: Double?,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (grams == null || !grams.isFinite()) return "—"
+        val clean = grams.coerceAtLeast(0.0)
+        return if (clean >= 1000.0) {
+            String.format(locale, "%.2f kg CO₂", clean / 1000.0)
+        } else {
+            val rounded = if (clean < 0.5) 0.0 else clean
+            String.format(locale, "%.0f g CO₂", rounded)
+        }
+    }
+
+    fun chargingTierColor(
+        tier: ChargingSpeedTier,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (tier) {
+        ChargingSpeedTier.ULTRA_FAST_PD, ChargingSpeedTier.FAST_PD, ChargingSpeedTier.FAST_WIRELESS_QI2 -> colors.charging
+        ChargingSpeedTier.STANDARD_AC, ChargingSpeedTier.STANDARD_WIRELESS -> colors.full
+        ChargingSpeedTier.CV_TAPER, ChargingSpeedTier.TRICKLE_HOLD -> colors.idle
+        ChargingSpeedTier.USB_SLOW -> colors.tempAmber
+        ChargingSpeedTier.SLOW_CABLE_WARNING -> colors.tempHotRed
+    }
+
+    fun resistanceConditionColor(
+        condition: ResistanceCondition,
+        colors: VoltLogSemanticColors = DarkVoltLogSemanticColors
+    ): Color = when (condition) {
+        ResistanceCondition.HEALTHY -> colors.charging
+        ResistanceCondition.NORMAL -> colors.full
+        ResistanceCondition.AGED -> colors.tempAmber
+        ResistanceCondition.DEGRADED -> colors.tempHotRed
     }
 
     fun thermalColor(
@@ -335,4 +403,52 @@ fun themeModeLabel(mode: AppThemeMode): String = when (mode) {
 fun temperatureUnitLabel(unit: TemperatureUnit): String = when (unit) {
     TemperatureUnit.CELSIUS -> stringResource(R.string.temp_unit_celsius)
     TemperatureUnit.FAHRENHEIT -> stringResource(R.string.temp_unit_fahrenheit)
+}
+
+@Composable
+fun chargingTierLabel(tier: ChargingSpeedTier): String = when (tier) {
+    ChargingSpeedTier.ULTRA_FAST_PD -> stringResource(R.string.charge_tier_ultra_fast_pd)
+    ChargingSpeedTier.FAST_PD -> stringResource(R.string.charge_tier_fast_pd)
+    ChargingSpeedTier.STANDARD_AC -> stringResource(R.string.charge_tier_standard_ac)
+    ChargingSpeedTier.FAST_WIRELESS_QI2 -> stringResource(R.string.charge_tier_fast_wireless)
+    ChargingSpeedTier.STANDARD_WIRELESS -> stringResource(R.string.charge_tier_standard_wireless)
+    ChargingSpeedTier.USB_SLOW -> stringResource(R.string.charge_tier_usb_slow)
+    ChargingSpeedTier.CV_TAPER -> stringResource(R.string.charge_tier_cv_taper)
+    ChargingSpeedTier.TRICKLE_HOLD -> stringResource(R.string.charge_tier_trickle_hold)
+    ChargingSpeedTier.SLOW_CABLE_WARNING -> stringResource(R.string.charge_tier_slow_cable_warning)
+}
+
+@Composable
+fun resistanceConditionLabel(condition: ResistanceCondition): String = when (condition) {
+    ResistanceCondition.HEALTHY -> stringResource(R.string.resistance_healthy)
+    ResistanceCondition.NORMAL -> stringResource(R.string.resistance_normal)
+    ResistanceCondition.AGED -> stringResource(R.string.resistance_aged)
+    ResistanceCondition.DEGRADED -> stringResource(R.string.resistance_degraded)
+}
+
+@Composable
+fun sessionTagLabel(tag: SessionPresetTag): String = when (tag) {
+    SessionPresetTag.NONE -> stringResource(R.string.tag_none)
+    SessionPresetTag.GAMING -> stringResource(R.string.tag_gaming)
+    SessionPresetTag.NAVIGATION -> stringResource(R.string.tag_navigation)
+    SessionPresetTag.CAMERA -> stringResource(R.string.tag_camera)
+    SessionPresetTag.FAST_CHARGE -> stringResource(R.string.tag_fast_charge)
+    SessionPresetTag.OVERNIGHT -> stringResource(R.string.tag_overnight)
+    SessionPresetTag.TRAVEL -> stringResource(R.string.tag_travel)
+    SessionPresetTag.WORK -> stringResource(R.string.tag_work)
+}
+
+@Composable
+fun hudMetricModeLabel(mode: HudMetricMode): String = when (mode) {
+    HudMetricMode.POWER_TEMP -> stringResource(R.string.hud_mode_power_temp)
+    HudMetricMode.CURRENT_VOLT -> stringResource(R.string.hud_mode_current_volt)
+    HudMetricMode.COMPACT_WATTS -> stringResource(R.string.hud_mode_compact_watts)
+    HudMetricMode.FULL_TELEMETRY -> stringResource(R.string.hud_mode_full)
+}
+
+@Composable
+fun hudSizeModeLabel(mode: HudSizeMode): String = when (mode) {
+    HudSizeMode.COMPACT -> stringResource(R.string.hud_size_compact)
+    HudSizeMode.NORMAL -> stringResource(R.string.hud_size_normal)
+    HudSizeMode.LARGE -> stringResource(R.string.hud_size_large)
 }

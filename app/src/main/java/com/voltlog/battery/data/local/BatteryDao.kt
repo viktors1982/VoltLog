@@ -21,11 +21,49 @@ interface BatteryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSample(sample: BatterySampleEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSamples(samples: List<BatterySampleEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: BatterySessionEntity): Long
 
     @Update
     suspend fun updateSession(session: BatterySessionEntity)
+
+    @Query("UPDATE battery_sessions SET note = :note, tag = :tag WHERE id = :sessionId")
+    suspend fun updateSessionAnnotation(sessionId: Long, note: String, tag: String): Int
+
+    @Query(
+        """
+        SELECT * FROM battery_sessions
+        WHERE startTimeMs = :startTimeMs AND endTimeMs = :endTimeMs AND mode = :mode
+        LIMIT 1
+        """
+    )
+    suspend fun findDuplicateSession(
+        startTimeMs: Long,
+        endTimeMs: Long,
+        mode: com.voltlog.battery.data.model.SessionMode
+    ): BatterySessionEntity?
+
+    @Query("SELECT timestampMs FROM battery_samples WHERE sessionId = :sessionId")
+    suspend fun getSampleTimestampsForSession(sessionId: Long): List<Long>
+
+    @Query(
+        """
+        SELECT * FROM (
+            SELECT * FROM battery_samples
+            WHERE timestampMs >= :sinceMs
+            ORDER BY timestampMs DESC, id DESC
+            LIMIT :limit
+        )
+        ORDER BY timestampMs ASC, id ASC
+        """
+    )
+    suspend fun getSamplesWindowChronological(
+        sinceMs: Long,
+        limit: Int = 15_000
+    ): List<BatterySampleEntity>
 
     @Query("SELECT * FROM battery_sessions WHERE isActive = 1 ORDER BY id DESC LIMIT 1")
     suspend fun getActiveSession(): BatterySessionEntity?

@@ -307,6 +307,79 @@ class BatteryAlertEngineTest {
         assertEquals(listOf(BatteryAlertType.THERMAL_THROTTLING), second.map { it.type })
     }
 
+    @Test
+    fun quietHours_handlesOvernightWraparoundAndCriticalTemperatureBypass() {
+        assertTrue(BatteryAlertEngine.isWithinQuietHours(hourOfDay = 23, startHour = 23, endHour = 7))
+        assertTrue(BatteryAlertEngine.isWithinQuietHours(hourOfDay = 2, startHour = 23, endHour = 7))
+        assertTrue(!BatteryAlertEngine.isWithinQuietHours(hourOfDay = 7, startHour = 23, endHour = 7))
+        assertTrue(!BatteryAlertEngine.isWithinQuietHours(hourOfDay = 15, startHour = 23, endHour = 7))
+        assertTrue(BatteryAlertEngine.isWithinQuietHours(hourOfDay = 12, startHour = 9, endHour = 17))
+        assertTrue(!BatteryAlertEngine.isWithinQuietHours(hourOfDay = 12, startHour = 8, endHour = 8))
+
+        val engine = BatteryAlertEngine()
+        val thresholds = AlertThresholds(
+            chargeAlarmEnabled = true,
+            chargeTargetPercent = 80,
+            highTempAlarmEnabled = true,
+            highTempCelsius = 40,
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            quietHoursEnabled = true,
+            quietHoursStartHour = 23,
+            quietHoursEndHour = 7,
+            quietHoursBypassCriticalTemp = true
+        )
+
+        // At 02:00 during quiet hours: 80% target is silenced, but 42C high temp STILL delivers!
+        val events = engine.evaluate(
+            reading = reading(level = 80, tempTenths = 420, plug = PlugType.AC, mode = SessionMode.CHARGING, elapsed = 1_000L),
+            thresholds = thresholds,
+            localHourOfDay = 2
+        )
+        assertEquals(listOf(BatteryAlertType.HIGH_TEMPERATURE), events.map { it.type })
+
+        // With bypass disabled, even high temp is silenced in quiet hours
+        engine.reset()
+        val silenced = engine.evaluate(
+            reading = reading(level = 80, tempTenths = 420, plug = PlugType.AC, mode = SessionMode.CHARGING, elapsed = 2_000L),
+            thresholds = thresholds.copy(quietHoursBypassCriticalTemp = false),
+            localHourOfDay = 2
+        )
+        assertTrue(silenced.isEmpty())
+    }
+
+    @Test
+    fun fullChargeAndSlowChargerAlerts_triggerWithProperDebounceAndReset() {
+        val engine = BatteryAlertEngine(alertCooldownMs = 60_000L)
+        val thresholds = AlertThresholds(
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            fullChargeAlertEnabled = true,
+            slowChargerAlertEnabled = true
+        )
+
+        // Slow AC charger requires 3 consecutive slow readings (< 5W, < 75%, cool)
+        val slow1 = reading(level = 40, plug = PlugType.AC, mode = SessionMode.CHARGING, elapsed = 1_000L)
+            .copy(powerMw = 3_000.0, currentNowMa = 750.0)
+        assertTrue(engine.evaluate(slow1, thresholds, localHourOfDay = 12).isEmpty())
+        assertTrue(engine.evaluate(slow1.copy(elapsedRealtimeMs = 2_000L), thresholds, localHourOfDay = 12).isEmpty())
+        val slow3 = engine.evaluate(slow1.copy(elapsedRealtimeMs = 3_000L), thresholds, localHourOfDay = 12)
+        assertEquals(listOf(BatteryAlertType.SLOW_CHARGER_DETECTED), slow3.map { it.type })
+
+        // Full charge alert must NOT fire at 100% plugged while actively discharging under heavy load
+        val heavyDrainPlugged = reading(level = 100, plug = PlugType.USB, mode = SessionMode.CHARGING, elapsed = 8_000L)
+            .copy(currentNowMa = -650.0, powerMw = -2_600.0)
+        assertTrue(engine.evaluate(heavyDrainPlugged, thresholds, localHourOfDay = 12).isEmpty())
+
+        // Full charge trickle complete at 100% with 40 mA maintenance current
+        val fullTrickle = reading(level = 100, plug = PlugType.AC, mode = SessionMode.FULL_PLUGGED, elapsed = 10_000L)
+            .copy(currentNowMa = 40.0, powerMw = 170.0)
+        val fullEvents = engine.evaluate(fullTrickle, thresholds, localHourOfDay = 12)
+        assertEquals(listOf(BatteryAlertType.FULL_CHARGE_COMPLETE), fullEvents.map { it.type })
+        // Repeat at 100% must not spam
+        assertTrue(engine.evaluate(fullTrickle.copy(elapsedRealtimeMs = 15_000L), thresholds, localHourOfDay = 12).isEmpty())
+    }
+
     private fun reading(
         level: Int = 55,
         tempTenths: Int = 300,
