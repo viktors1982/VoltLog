@@ -244,9 +244,15 @@ class BatteryHardwareReader(
         val chargingPolicy = mapChargingPolicy(rawPolicy)
 
         val partStatusPropertyId = resolveBatteryPropertyId("BATTERY_PROPERTY_PART_STATUS", PROP_ID_PART_STATUS)
-        val rawPartStatus = runCatching {
-            batteryManager.getIntProperty(partStatusPropertyId)
-        }.getOrNull()
+        val rawPartStatus = if (granted) {
+            runCatching { batteryManager.getIntProperty(partStatusPropertyId) }.getOrNull()
+        } else {
+            // Without BATTERY_STATS, Android may return 0 (default int) rather than throwing;
+            // only surface explicit ORIGINAL (1) / REPLACED (2) if an OEM exposes it publicly.
+            runCatching { batteryManager.getIntProperty(partStatusPropertyId) }
+                .getOrNull()
+                ?.takeIf { it == 1 || it == 2 }
+        }
         val partStatus = mapPartStatus(rawPartStatus)
 
         if (!granted) {

@@ -50,7 +50,7 @@ object LifespanProjectionEngine {
         val capMah = designCapacityMah.coerceIn(500, 25_000)
 
         val customYears = computeYearsTo80(safeMin, safeMax, safeTemp, safeDaily)
-        val baselineYears = computeYearsTo80(0, 100, safeTemp.coerceAtLeast(28.0), safeDaily)
+        val baselineYears = computeYearsTo80(0, 100, safeTemp, safeDaily)
         val multiplier = if (baselineYears > 0.05) (customYears / baselineYears).coerceIn(0.4, 5.0) else 1.0
 
         val totalCycles = (customYears * 365.25 * safeDaily).roundToInt().coerceIn(50, 8000)
@@ -179,14 +179,18 @@ object SmartChargePlanner {
             (raw + MINUTES_PER_DAY) % MINUTES_PER_DAY
         }
 
-        // Recommend a gentle cool charger wattage (<=10W–15W) when plenty of time is available
-        // to keep cell temperature near ambient (<32°C) during overnight charging.
-        val recommendedWatts = when {
-            minutesUntilWake >= 360L -> 10
-            minutesUntilWake >= 180L -> 15
-            minutesUntilWake >= 90L -> 20
-            else -> chargerWatts.roundToInt().coerceIn(15, 45)
-        }
+        // Pick the coolest charger wattage tier that still reaches targetLevelPercent before wake-up
+        // (keeping cell temperature near ambient <32°C when overnight headroom permits).
+        val coolTiers = listOf(10, 15, 20, 30, 45)
+        val recommendedWatts = coolTiers.firstOrNull { watts ->
+            val candidateMin = BatteryRuntimeSimulator.simulateCharge(
+                startLevelPercent = safeStart,
+                targetLevelPercent = safeTarget,
+                designCapacityMah = designCapacityMah,
+                chargerWatts = watts.toDouble()
+            ).estimatedMinutes.coerceAtLeast(5L)
+            (candidateMin + BUFFER_BEFORE_WAKE_MINUTES) <= minutesUntilWake
+        } ?: chargerWatts.roundToInt().coerceIn(20, 65)
 
         return SmartChargePlan(
             startLevelPercent = safeStart,

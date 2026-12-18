@@ -688,7 +688,10 @@ fun SettingsScreen(
 
                     AlertSwitchRow(
                         title = stringResource(R.string.setting_lithium_plating_alert),
-                        subtitle = stringResource(R.string.setting_lithium_plating_desc),
+                        subtitle = stringResource(
+                            R.string.setting_lithium_plating_desc,
+                            FormatUtils.formatTempThreshold(12, tempUnit)
+                        ),
                         checked = state.settings.lithiumPlatingAlertEnabled,
                         onCheckedChange = { viewModel.setLithiumPlatingAlertEnabled(it) }
                     )
@@ -712,7 +715,10 @@ fun SettingsScreen(
 
                     AlertSwitchRow(
                         title = stringResource(R.string.setting_rapid_heating_alert),
-                        subtitle = stringResource(R.string.setting_rapid_heating_desc),
+                        subtitle = stringResource(
+                            R.string.setting_rapid_heating_desc,
+                            FormatUtils.formatSignedTempDelta(3.0, tempUnit).removePrefix("+")
+                        ),
                         checked = state.settings.rapidHeatingAlertEnabled,
                         onCheckedChange = { viewModel.setRapidHeatingAlertEnabled(it) }
                     )

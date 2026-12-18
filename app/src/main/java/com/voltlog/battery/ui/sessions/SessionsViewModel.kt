@@ -230,7 +230,7 @@ class SessionsViewModel(
             .distinctUntilChanged()
             .mapLatest { count ->
                 if (count < 2) {
-                    null to null
+                    Triple(null, null, emptyList<BatterySampleEntity>())
                 } else {
                     val rawSamples = runCatching {
                         batteryRepository.getSamplesForSession(sessionId, limit = MAX_RESISTANCE_SAMPLES)
@@ -238,7 +238,7 @@ class SessionsViewModel(
                     val ir = InternalResistanceEstimator.estimate(rawSamples)
                     val ica = IncrementalCapacityAnalyzer.analyze(rawSamples)
                         .takeIf { it.peakVoltageMv != null }
-                    ir to ica
+                    Triple(ir, ica, rawSamples)
                 }
             }
             .flowOn(Dispatchers.Default)
@@ -249,9 +249,10 @@ class SessionsViewModel(
             batteryRepository.observeRecentSamplesForSession(sessionId),
             rawDiagnosticsFlow,
             settingsRepository.settingsFlow
-        ) { session, chartSamples, recentSamples, (resistance, ica), settings ->
+        ) { session, chartSamples, recentSamples, (resistance, ica, rawSamples), settings ->
             val chargeScore = session?.takeIf { it.mode == SessionMode.CHARGING }?.let {
-                ChargingSessionScorer.score(it, settings.designCapacityMah, chartSamples)
+                val samplesForSplit = if (rawSamples.size >= 2) rawSamples else chartSamples
+                ChargingSessionScorer.score(it, settings.designCapacityMah, samplesForSplit)
             }
             SessionDetailUiState(
                 isLoaded = true,
@@ -266,7 +267,7 @@ class SessionsViewModel(
                 icaReport = ica,
                 temperatureUnit = settings.temperatureUnit
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     companion object {

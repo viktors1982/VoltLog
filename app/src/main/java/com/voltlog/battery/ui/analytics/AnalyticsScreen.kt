@@ -95,7 +95,8 @@ import kotlin.math.abs
 @Composable
 fun AnalyticsScreen(
     viewModel: AnalyticsViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSmartPlanner: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -217,7 +218,8 @@ fun AnalyticsScreen(
                     item {
                         OptimizationActionPlanCard(
                             plan = plan,
-                            temperatureUnit = state.temperatureUnit
+                            temperatureUnit = state.temperatureUnit,
+                            onOpenSmartPlanner = onOpenSmartPlanner
                         )
                     }
                 }
@@ -323,7 +325,10 @@ fun AnalyticsScreen(
             if (cat == AnalyticsCategory.CHARGING_HEAT) {
                 state.trickleSoak?.let { soak ->
                     item {
-                        TrickleSoakCard(report = soak)
+                        TrickleSoakCard(
+                            report = soak,
+                            temperatureUnit = state.temperatureUnit
+                        )
                     }
                 }
 

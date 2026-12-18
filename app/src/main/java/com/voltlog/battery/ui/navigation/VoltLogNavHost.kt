@@ -40,6 +40,7 @@ import com.voltlog.battery.data.prefs.VoltLogSettings
 import com.voltlog.battery.ui.analytics.AnalyticsScreen
 import com.voltlog.battery.ui.analytics.AnalyticsViewModel
 import com.voltlog.battery.ui.benchmark.ChargerBenchmarkViewModel
+import com.voltlog.battery.ui.calculator.CALCULATOR_TAB_SMART_PLAN
 import com.voltlog.battery.ui.dashboard.DashboardScreen
 import com.voltlog.battery.ui.dashboard.DashboardViewModel
 import com.voltlog.battery.ui.onboarding.OnboardingSheet
@@ -98,6 +99,7 @@ fun VoltLogNavHost(
     var manualShowOnboarding by rememberSaveable { mutableStateOf(false) }
     var benchmarkShortcutTrigger by rememberSaveable { mutableIntStateOf(0) }
     var calculatorShortcutTrigger by rememberSaveable { mutableIntStateOf(0) }
+    var calculatorInitialTab by rememberSaveable { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(shortcutAction) {
         val action = shortcutAction ?: return@LaunchedEffect
@@ -107,6 +109,7 @@ fun VoltLogNavHost(
                 TopLevelDestination.LIVE.route
             }
             ShortcutAction.CALCULATOR -> {
+                calculatorInitialTab = null
                 calculatorShortcutTrigger += 1
                 TopLevelDestination.LIVE.route
             }
@@ -169,12 +172,29 @@ fun VoltLogNavHost(
                     benchmarkViewModel = benchmarkViewModel,
                     openBenchmarkTrigger = benchmarkShortcutTrigger,
                     openCalculatorTrigger = calculatorShortcutTrigger,
+                    calculatorInitialTab = calculatorInitialTab,
                     onConsumeBenchmarkTrigger = { benchmarkShortcutTrigger = 0 },
-                    onConsumeCalculatorTrigger = { calculatorShortcutTrigger = 0 }
+                    onConsumeCalculatorTrigger = {
+                        calculatorShortcutTrigger = 0
+                        calculatorInitialTab = null
+                    }
                 )
             }
             composable(TopLevelDestination.ANALYTICS.route) {
-                AnalyticsScreen(viewModel = analyticsViewModel)
+                AnalyticsScreen(
+                    viewModel = analyticsViewModel,
+                    onOpenSmartPlanner = {
+                        calculatorInitialTab = CALCULATOR_TAB_SMART_PLAN
+                        calculatorShortcutTrigger += 1
+                        navController.navigate(TopLevelDestination.LIVE.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                )
             }
             composable(TopLevelDestination.SESSIONS.route) {
                 SessionsScreen(

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -97,7 +98,8 @@ import kotlin.math.roundToInt
 @Composable
 fun OptimizationActionPlanCard(
     plan: BatteryOptimizationPlan,
-    temperatureUnit: TemperatureUnit
+    temperatureUnit: TemperatureUnit,
+    onOpenSmartPlanner: () -> Unit = {}
 ) {
     val semantic = LocalVoltLogColors.current
     val context = LocalContext.current
@@ -185,7 +187,8 @@ fun OptimizationActionPlanCard(
                 RecommendationRow(
                     rec = rec,
                     temperatureUnit = temperatureUnit,
-                    context = context
+                    context = context,
+                    onOpenSmartPlanner = onOpenSmartPlanner
                 )
                 if (idx < plan.recommendations.take(5).lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
@@ -199,7 +202,8 @@ fun OptimizationActionPlanCard(
 private fun RecommendationRow(
     rec: OptimizationRecommendation,
     temperatureUnit: TemperatureUnit,
-    context: Context
+    context: Context,
+    onOpenSmartPlanner: () -> Unit
 ) {
     val semantic = LocalVoltLogColors.current
     val impactColor = when {
@@ -233,7 +237,10 @@ private fun RecommendationRow(
 
         OptimizationRecommendationType.REDUCE_WIRELESS_HEAT ->
             stringResource(R.string.opt_rec_wireless_title) to
-                stringResource(R.string.opt_rec_wireless_desc, rec.primaryMetric ?: 3.0)
+                stringResource(
+                    R.string.opt_rec_wireless_desc,
+                    FormatUtils.formatSignedTempDelta(rec.primaryMetric ?: 3.0, temperatureUnit)
+                )
 
         OptimizationRecommendationType.LOWER_DISPLAY_DRAIN ->
             stringResource(R.string.opt_rec_display_title) to
@@ -251,17 +258,21 @@ private fun RecommendationRow(
             stringResource(R.string.opt_rec_wakelocks_title) to
                 stringResource(R.string.opt_rec_wakelocks_desc, rec.primaryMetric ?: 1.5)
 
-        OptimizationRecommendationType.REDUCE_DEEP_DISCHARGES ->
+        OptimizationRecommendationType.REDUCE_DEEP_DISCHARGES -> {
+            val count = (rec.primaryMetric ?: 2.0).roundToInt().coerceAtLeast(1)
             stringResource(R.string.opt_rec_deep_discharge_title) to
-                stringResource(R.string.opt_rec_deep_discharge_desc, (rec.primaryMetric ?: 2.0).roundToInt())
+                pluralStringResource(R.plurals.opt_rec_deep_discharge_desc, count, count)
+        }
 
         OptimizationRecommendationType.USE_BATTERY_SAVER ->
             stringResource(R.string.opt_rec_power_save_title, rec.primaryMetric ?: 15.0) to
                 stringResource(R.string.opt_rec_power_save_desc, (rec.secondaryMetric ?: 35.0).roundToInt())
 
-        OptimizationRecommendationType.FUEL_GAUGE_CALIBRATION_CHECK ->
+        OptimizationRecommendationType.FUEL_GAUGE_CALIBRATION_CHECK -> {
+            val jumps = (rec.primaryMetric ?: 3.0).roundToInt().coerceAtLeast(1)
             stringResource(R.string.opt_rec_fuel_gauge_title) to
-                stringResource(R.string.opt_rec_fuel_gauge_desc, (rec.primaryMetric ?: 3.0).roundToInt())
+                pluralStringResource(R.plurals.opt_rec_fuel_gauge_desc, jumps, jumps)
+        }
 
         OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
             stringResource(R.string.opt_rec_excellent_title) to
@@ -294,6 +305,7 @@ private fun RecommendationRow(
             OptimizationActionTarget.CHARGING_LIMIT,
             OptimizationActionTarget.APP_STANDBY -> R.string.opt_action_open_battery
             OptimizationActionTarget.NETWORK_SETTINGS -> R.string.opt_action_open_network
+            OptimizationActionTarget.CALCULATOR_LAB -> R.string.opt_action_open_planner
             else -> null
         }
         if (actionLabelRes != null) {
@@ -303,6 +315,7 @@ private fun RecommendationRow(
                         when (rec.target) {
                             OptimizationActionTarget.DISPLAY_SETTINGS -> OemBatteryGuide.openDisplaySettings(context)
                             OptimizationActionTarget.NETWORK_SETTINGS -> OemBatteryGuide.openNetworkSettings(context)
+                            OptimizationActionTarget.CALCULATOR_LAB -> onOpenSmartPlanner()
                             else -> OemBatteryGuide.openBatterySaverSettings(context)
                         }
                     }
@@ -383,14 +396,14 @@ fun BatteryRulForecastCard(forecast: BatteryRulForecast) {
             forecast.estimatedMonthsTo80?.let { m80 ->
                 KeyValueRow(
                     label = stringResource(R.string.rul_months_to_80),
-                    value = stringResource(R.string.rul_months_format, m80),
+                    value = pluralStringResource(R.plurals.rul_months_format, m80, m80),
                     valueColor = stageColor
                 )
             }
             forecast.estimatedMonthsTo70Eol?.let { m70 ->
                 KeyValueRow(
                     label = stringResource(R.string.rul_months_to_70),
-                    value = stringResource(R.string.rul_months_format, m70)
+                    value = pluralStringResource(R.plurals.rul_months_format, m70, m70)
                 )
             }
             if (forecast.resistancePenaltyApplied) {
@@ -472,7 +485,7 @@ fun CalendarAgingCard(report: CalendarAgingReport) {
             )
             KeyValueRow(
                 label = stringResource(R.string.calendar_annual_fade),
-                value = String.format(Locale.getDefault(), "%.1f %%/yr", report.estimatedAnnualFadePct),
+                value = stringResource(R.string.calendar_annual_fade_val, report.estimatedAnnualFadePct),
                 valueColor = riskColor
             )
             KeyValueRow(
@@ -685,6 +698,18 @@ fun VoltageProfileCard(report: VoltageProfileReport) {
                         color = lineColor,
                         style = Stroke(width = 3.5f, cap = StrokeCap.Round)
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("0%", "25%", "50%", "75%", "100%").forEach { lbl ->
+                        Text(
+                            text = lbl,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -927,7 +952,7 @@ fun HourlyHeatmapCard(
             }
 
             heatmap.peakDrainHour?.let { h ->
-                val ma = heatmap.buckets[h].avgDrainCurrentMa
+                val ma = heatmap.buckets.getOrNull(h)?.avgDrainCurrentMa
                 KeyValueRow(
                     label = stringResource(R.string.heatmap_peak_drain),
                     value = String.format(Locale.US, "%02d:00–%02d:59 (%s)", h, h, FormatUtils.formatAbsMa(ma)),
@@ -935,7 +960,7 @@ fun HourlyHeatmapCard(
                 )
             }
             heatmap.peakHeatHour?.let { h ->
-                val t = heatmap.buckets[h].avgTempC
+                val t = heatmap.buckets.getOrNull(h)?.avgTempC
                 KeyValueRow(
                     label = stringResource(R.string.heatmap_peak_heat),
                     value = String.format(Locale.US, "%02d:00 (%s)", h, FormatUtils.formatTemp(t, temperatureUnit)),
@@ -943,7 +968,7 @@ fun HourlyHeatmapCard(
                 )
             }
             heatmap.coolestHour?.let { h ->
-                val t = heatmap.buckets[h].avgTempC
+                val t = heatmap.buckets.getOrNull(h)?.avgTempC
                 KeyValueRow(
                     label = stringResource(R.string.heatmap_coolest_hour),
                     value = String.format(Locale.US, "%02d:00 (%s)", h, FormatUtils.formatTemp(t, temperatureUnit)),
@@ -1139,7 +1164,7 @@ fun DozeTrendCard(report: DozeEfficiencyReport) {
             }
             KeyValueRow(
                 label = stringResource(R.string.doze_awake_mins),
-                value = "${report.totalAwakeWhileScreenOffMinutes} min"
+                value = FormatUtils.formatDurationMs(report.totalAwakeWhileScreenOffMinutes.toLong() * 60_000L)
             )
 
             if (report.overnightHistory.size >= 2) {
@@ -1307,7 +1332,10 @@ fun ChargingSourcesCard(
             } else {
                 comparison.wirelessTempPenaltyC?.takeIf { it > 0.5 }?.let { pen ->
                     StatusPillBadge(
-                        text = stringResource(R.string.charging_wireless_hotter, pen),
+                        text = stringResource(
+                            R.string.charging_wireless_hotter,
+                            FormatUtils.formatSignedTempDelta(pen, temperatureUnit)
+                        ),
                         color = semantic.tempAmber
                     )
                 }
@@ -1361,7 +1389,10 @@ fun ChargingSourcesCard(
 // =================================================================================================
 
 @Composable
-fun TrickleSoakCard(report: TrickleSoakReport) {
+fun TrickleSoakCard(
+    report: TrickleSoakReport,
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+) {
     val semantic = LocalVoltLogColors.current
     val gradeColor = FormatUtils.soakGradeColor(report.grade, semantic)
 
@@ -1428,7 +1459,10 @@ fun TrickleSoakCard(report: TrickleSoakReport) {
             }
             if (report.highTempSoakDurationMs > 0L) {
                 KeyValueRow(
-                    label = stringResource(R.string.soak_hot_time),
+                    label = stringResource(
+                        R.string.soak_hot_time,
+                        FormatUtils.formatTempThreshold(35, temperatureUnit)
+                    ),
                     value = FormatUtils.formatDurationMs(report.highTempSoakDurationMs),
                     valueColor = semantic.tempHotRed
                 )

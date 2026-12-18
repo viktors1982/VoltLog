@@ -44,6 +44,7 @@ object HourlyDrainHeatmapAnalyzer {
         val activeMs = LongArray(24)
         val drainMaWeighted = DoubleArray(24)
         val drainWeight = DoubleArray(24)
+        val drainSampleCounts = IntArray(24)
         val tempSum = DoubleArray(24)
         val tempCount = IntArray(24)
         val sampleCounts = IntArray(24)
@@ -69,6 +70,7 @@ object HourlyDrainHeatmapAnalyzer {
                 activeMs[hour] += dt
                 drainMaWeighted[hour] += abs(s.currentNowMa) * dt
                 drainWeight[hour] += dt.toDouble()
+                drainSampleCounts[hour] += 1
             }
         }
 
@@ -82,11 +84,11 @@ object HourlyDrainHeatmapAnalyzer {
             )
         }
 
-        val peakDrain = buckets.filter { it.avgDrainCurrentMa != null && it.sampleCount >= 2 }
+        val peakDrain = buckets.filter { it.avgDrainCurrentMa != null && drainSampleCounts[it.hourOfDay] >= 2 }
             .maxByOrNull { it.avgDrainCurrentMa!! }?.hourOfDay
-        val peakHeat = buckets.filter { it.avgTempC != null && it.sampleCount >= 2 }
+        val peakHeat = buckets.filter { it.avgTempC != null && tempCount[it.hourOfDay] >= 2 }
             .maxByOrNull { it.avgTempC!! }?.hourOfDay
-        val coolest = buckets.filter { it.avgTempC != null && it.sampleCount >= 2 }
+        val coolest = buckets.filter { it.avgTempC != null && tempCount[it.hourOfDay] >= 2 }
             .minByOrNull { it.avgTempC!! }?.hourOfDay
 
         return HourlyDrainHeatmap(
@@ -345,7 +347,7 @@ object DozeEfficiencyAnalyzer {
             }
             avgDeepSleep != null -> avgDeepSleep.roundToInt().coerceIn(0, 100)
             avgOvernightDrain != null -> (100.0 - avgOvernightDrain * 25.0).roundToInt().coerceIn(0, 100)
-            else -> 100
+            else -> 0
         }
 
         val trend = if (overnightHistory.size >= 4) {
@@ -492,6 +494,7 @@ data class LiveThermalAndSpikeStatus(
 object PowerSpikeDetector {
 
     private const val MIN_TIME_SPAN_MS = 15_000L
+    private const val THERMAL_SLOPE_WINDOW_MS = 180_000L
     private const val SPIKE_MIN_CURRENT_MA = 1200.0
     private const val SPIKE_RATIO_THRESHOLD = 1.80
 
@@ -501,10 +504,16 @@ object PowerSpikeDetector {
         val sameMode = liveBuffer.takeLastWhile { it.mode == latest.mode && it.plugType == latest.plugType }
         if (sameMode.size < 3) return null
 
-        val first = sameMode.first()
-        val spanMs = latest.elapsedRealtimeMs - first.elapsedRealtimeMs
+        // Anchor thermal slope to the recent 3-minute window so long background buffers don't
+        // dilute a sudden rapid heating spike.
+        val windowStartMs = latest.elapsedRealtimeMs - THERMAL_SLOPE_WINDOW_MS
+        val recentAnchor = sameMode.firstOrNull {
+            it.elapsedRealtimeMs >= windowStartMs &&
+                (latest.elapsedRealtimeMs - it.elapsedRealtimeMs) >= MIN_TIME_SPAN_MS
+        } ?: sameMode.first()
+        val spanMs = latest.elapsedRealtimeMs - recentAnchor.elapsedRealtimeMs
         val slopeCPerMin = if (spanMs >= MIN_TIME_SPAN_MS) {
-            ((latest.temperatureC - first.temperatureC) / (spanMs / 60_000.0)).coerceIn(-5.0, 5.0)
+            ((latest.temperatureC - recentAnchor.temperatureC) / (spanMs / 60_000.0)).coerceIn(-5.0, 5.0)
         } else {
             0.0
         }

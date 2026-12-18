@@ -650,9 +650,9 @@
     <string name="live_bypass_full_badge">100% uzturēšana</string>
     <string name="live_crate_badge">C-ātrums %1$.2fC</string>
     <string name="live_plating_risk_badge">Litija nogulsnes risks</string>
-    <string name="live_thermal_heating_fast">Karst +%1$.1f°/m</string>
-    <string name="live_thermal_warming">Silst +%1$.1f°/m</string>
-    <string name="live_thermal_cooling">Dziest %1$.1f°/m</string>
+    <string name="live_thermal_heating_fast">Karst %1$s</string>
+    <string name="live_thermal_warming">Silst %1$s</string>
+    <string name="live_thermal_cooling">Dziest %1$s</string>
     <string name="live_power_spike_badge">Jaudas lēciens %1$.1f×</string>
     <string name="live_negotiated_max">USB-PD maks.: %1$.0fW</string>
     <string name="live_os_eta">OS ETA: %1$s</string>
@@ -664,23 +664,24 @@
 
     <!-- v3.0: New Smart Alerts -->
     <string name="setting_lithium_plating_alert">Litija nogulsnēšanās sargs</string>
-    <string name="setting_lithium_plating_desc">Brīdināt, ja ātrā uzlāde notiek vēsumā (&lt; 12 °C), kas bojā anodu</string>
+    <string name="setting_lithium_plating_desc">Brīdināt, ja ātrā uzlāde notiek vēsumā (&lt; %1$s), kas bojā anodu</string>
     <string name="setting_trickle_soak_alert">100% ilgstošas turēšanas brīdinājums</string>
     <string name="setting_trickle_soak_desc" formatted="false">Brīdināt, ja tālrunis pievienots pie 98–100% ilgāk par 45 minūtēm</string>
     <string name="setting_rapid_heating_alert">Straujas sakaršanas brīdinājums</string>
-    <string name="setting_rapid_heating_desc">Brīdināt, ja baterija 3 minūtēs sasilst par ≥ 3 °C</string>
+    <string name="setting_rapid_heating_desc">Brīdināt, ja baterija 3 minūtēs sasilst par ≥ %1$s</string>
     <string name="alert_lithium_plating_title">Litija nogulsnēšanās risks (%1$s)</string>
     <string name="alert_lithium_plating_body">Uzlāde ar %1$.2fC vēsā temperatūrā bojā grafīta anodu. Izmanto lēnāku lādētāju vai sasildi ierīci.</string>
     <string name="alert_trickle_soak_title">Ilgstoša turēšana pie 100%% (%1$d%%)</string>
     <string name="alert_trickle_soak_body">Tālrunis pie maksimālā sprieguma turēts %1$d min. Atvieno vai ieslēdz 80%% limitu, lai palēninātu SEI novecošanos.</string>
     <string name="alert_rapid_heating_title">Strauja sakaršana (%1$s)</string>
-    <string name="alert_rapid_heating_body">Baterijas temperatūra 3 minūtēs pieauga par +%1$.1f °C. Apturi smagus procesus vai pārbaudi lādētāju.</string>
+    <string name="alert_rapid_heating_body">Baterijas temperatūra 3 minūtēs pieauga par %1$s. Apturi smagus procesus vai pārbaudi lādētāju.</string>
 
     <!-- v3.0: Feature #1 Calendar Aging & SEI Growth -->
     <string name="section_calendar_aging">Kalendārā novecošanās un SEI indekss</string>
     <string name="calendar_aging_subtitle">Arrēniusa siltuma × augsta SoC ķīmiskā slodze</string>
     <string name="calendar_sei_multiplier">SEI slodzes indekss</string>
     <string name="calendar_annual_fade">Prognozētais zudums/gadā</string>
+    <string name="calendar_annual_fade_val">%1$.1f %%/gadā</string>
     <string name="calendar_high_soc_dwell">Laiks pie augsta SoC (≥85%)</string>
     <string name="calendar_hot_high_soc">Karstums + augsts SoC</string>
     <string name="calendar_risk_optimal">Optimāli</string>
@@ -699,7 +700,11 @@
     <string name="rul_remaining_cycles" formatted="false">Atlikušie cikli līdz 80% SoH</string>
     <string name="rul_months_to_80" formatted="false">Laiks līdz 80% SoH</string>
     <string name="rul_months_to_70" formatted="false">Laiks līdz 70% EOL</string>
-    <string name="rul_months_format">~%1$d mēneši</string>
+    <plurals name="rul_months_format">
+        <item quantity="zero">~%1$d mēneši</item>
+        <item quantity="one">~%1$d mēnesis</item>
+        <item quantity="other">~%1$d mēneši</item>
+    </plurals>
     <string name="rul_resistance_note">Iekļauta iekšējās pretestības korekcija</string>
 
     <!-- v3.0: Feature #4 SoC Window & DoD -->
@@ -711,7 +716,7 @@
     <string name="soc_avg_dod">Vidējais izlādes dziļums</string>
     <string name="soc_deep_discharges">Dziļās izlādes (≤15%)</string>
     <string name="soc_life_multiplier">Mūža reizinātājs</string>
-    <string name="soc_life_multiplier_val">%1$.2f× pret 0–100%</string>
+    <string name="soc_life_multiplier_val">%1$.2f× pret 0–100%%</string>
 
     <!-- v3.0: Feature #5 Voltage Profile & Fuel Gauge -->
     <string name="section_voltage_profile">Sprieguma–SoC līkne un kontrolieris</string>
@@ -736,7 +741,7 @@
     <!-- v3.0: Feature #7 Wired vs Wireless Charging Efficiency -->
     <string name="section_charging_sources">Vadu pret bezvadu uzlādes efektivitāte</string>
     <string name="charging_sources_subtitle">Jauda un siltuma cena katram avotam</string>
-    <string name="charging_wireless_hotter">Bezvadu uzlāde ir par +%1$.1f °C karstāka nekā ar vadu</string>
+    <string name="charging_wireless_hotter">Bezvadu uzlāde ir par %1$s karstāka nekā ar vadu</string>
     <string name="charging_wired_faster">Vadu uzlāde ir %1$.1f× ātrāka par bezvadu</string>
     <string name="charging_sources_empty">Reģistrē uzlādes sesijas ar vadu, bezvadu vai USB, lai salīdzinātu efektivitāti.</string>
 
@@ -744,7 +749,7 @@
     <string name="section_trickle_soak">100% turēšanas un Bypass audits</string>
     <string name="soak_total_time" formatted="false">Laiks pie 100% uz vada</string>
     <string name="soak_longest_event" formatted="false">Garākā 100% sesija</string>
-    <string name="soak_hot_time" formatted="false">Karsta turēšana (≥35 °C pie 100%)</string>
+    <string name="soak_hot_time">Karsta turēšana (≥%1$s pie 100%%)</string>
     <string name="soak_overnight_nights" formatted="false">Nakts 100% turēšanas reizes</string>
     <string name="soak_bypass_hold_time" formatted="false">80% Bypass ietaupītais laiks</string>
     <string name="soak_tip_adaptive" formatted="false">Ieslēdz Adaptīvo uzlādi vai 80% limitu, lai tālrunis visu nakti nesēdētu pie 100%.</string>
@@ -815,6 +820,7 @@
     <string name="opt_action_open_display">Ekrāna iestatījumi</string>
     <string name="opt_action_open_battery">Baterijas iestatījumi</string>
     <string name="opt_action_open_network">Tīkla iestatījumi</string>
+    <string name="opt_action_open_planner">Gudrais plāns</string>
     <string name="opt_rec_80_limit_title">Biežāk beidz uzlādi pie %1$d%%</string>
     <string name="opt_rec_80_limit_desc">Tikai %1$d%% pēdējo uzlāžu iekļāvās mērķī. 80%% limits būtiski samazina katoda nolietojumu.</string>
     <string name="opt_rec_soak_title">Izvairies no 100% turēšanas pa nakti</string>
@@ -822,7 +828,7 @@
     <string name="opt_rec_heat_title">Samazini augstas temperatūras slodzi</string>
     <string name="opt_rec_heat_desc">Termālais rezultāts %1$d/100 (maks. %2$s). Noņem biezu vāciņu ātrajā uzlādē un nespēlē spēles lādējot.</string>
     <string name="opt_rec_wireless_title">Karstumā izvēlies vadu uzlādi</string>
-    <string name="opt_rec_wireless_desc">Bezvadu uzlāde bija vidēji par +%1$.1f °C karstāka nekā vadu USB-PD.</string>
+    <string name="opt_rec_wireless_desc">Bezvadu uzlāde bija vidēji par %1$s karstāka nekā vadu USB-PD.</string>
     <string name="opt_rec_display_title">Optimizē spilgtumu un 120 Hz</string>
     <string name="opt_rec_display_desc">Augsts spilgtums/frekvence palielina patēriņu par +%1$.0f%% (~+%2$d min SoT potenciāls).</string>
     <string name="opt_rec_5g_title">Vājā signālā izmanto 4G/LTE vai Wi-Fi</string>
@@ -830,11 +836,19 @@
     <string name="opt_rec_wakelocks_title">Samazini nakts fona modināšanas</string>
     <string name="opt_rec_wakelocks_desc">Nakts dīkstāve vidēji -%1$.2f %%/h. Ierobežo fona aplikācijas Baterijas iestatījumos.</string>
     <string name="opt_rec_deep_discharge_title">Izvairies no izlādes zem 15%</string>
-    <string name="opt_rec_deep_discharge_desc">Konstatētas %1$d dziļās izlādes. Pievienošana pie 20–25%% mazina elektrodu nogurumu.</string>
+    <plurals name="opt_rec_deep_discharge_desc">
+        <item quantity="zero">Konstatētas %1$d dziļās izlādes. Pievienošana pie 20–25%% mazina elektrodu nogurumu.</item>
+        <item quantity="one">Konstatēta %1$d dziļā izlāde. Pievienošana pie 20–25%% mazina elektrodu nogurumu.</item>
+        <item quantity="other">Konstatētas %1$d dziļās izlādes. Pievienošana pie 20–25%% mazina elektrodu nogurumu.</item>
+    </plurals>
     <string name="opt_rec_power_save_title">Taupīšanas režīms ietaupa %1$.0f%%</string>
     <string name="opt_rec_power_save_desc">Izmērīts reāls ieguvums ~+%1$d min papildu ekrāna laika vienā ciklā.</string>
     <string name="opt_rec_fuel_gauge_title">Kalibrē baterijas līmeņa kontrolieri</string>
-    <string name="opt_rec_fuel_gauge_desc">Konstatēti %1$d strauji procentu lēcieni. Veic vienu mierīgu 15%%→100%% uzlādi.</string>
+    <plurals name="opt_rec_fuel_gauge_desc">
+        <item quantity="zero">Konstatēti %1$d strauji procentu lēcieni. Veic vienu mierīgu 15%%→100%% uzlādi.</item>
+        <item quantity="one">Konstatēts %1$d straujš procentu lēciens. Veic vienu mierīgu 15%%→100%% uzlādi.</item>
+        <item quantity="other">Konstatēti %1$d strauji procentu lēcieni. Veic vienu mierīgu 15%%→100%% uzlādi.</item>
+    </plurals>
     <string name="opt_rec_excellent_title">Izcili baterijas kopšanas paradumi</string>
     <string name="opt_rec_excellent_desc">Siltuma, uzlādes un dīkstāves rādītāji ir veselīgā zonā. Turpini tāpat!</string>
 
@@ -845,7 +859,9 @@
     <string name="lifespan_avg_temp_label">Vid. baterijas temp.: %1$s</string>
     <string name="lifespan_daily_cycles_label">Dienas slodze: %1$.1f cikli/dienā</string>
     <string name="lifespan_years_to_80" formatted="false">Prognozētie gadi līdz 80% SoH</string>
+    <string name="lifespan_years_val">%1$.1f g.</string>
     <string name="lifespan_vs_full" formatted="false">pret 0–100% bāzi</string>
+    <string name="lifespan_vs_full_val">%1$.2f× (pret %2$.1f g.)</string>
     <string name="lifespan_total_cycles">Kopējie ekvivalentie cikli</string>
     <string name="lifespan_lifetime_kwh">Mūža piegādātā enerģija</string>
     <string name="lifespan_storage_title">Ilgtermiņa glabāšanas padoms</string>
@@ -855,7 +871,7 @@
     <string name="smart_plan_plug_now">Pieslēdz tūlīt</string>
     <string name="smart_plan_soak_saved" formatted="false">Ietaupītais 100% turēšanas laiks</string>
     <string name="smart_plan_cool_charger">Vēsākā lādētāja ieteikums</string>
-    <string name="smart_plan_cool_charger_val">≤ %1$d W (uztur šūnu &lt; 32 °C)</string>
+    <string name="smart_plan_cool_charger_val">≤ %1$d W (uztur šūnu &lt; %2$s)</string>
 
     <!-- v3.0: Feature #21 Offline Tasker / MacroDroid Automation Broadcasts -->
     <string name="section_automation">Bezsaistes automatizācija (Tasker / viedrozete)</string>

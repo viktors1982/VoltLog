@@ -47,6 +47,11 @@ data class BatteryAlertEvent(
     val thresholdValue: Int? = null
 )
 
+data class AlertDispatchResult(
+    val notifiableAlerts: List<BatteryAlertEvent>,
+    val allTriggeredAlerts: List<BatteryAlertEvent>
+)
+
 /**
  * Pure domain alert engine with hysteresis, cooldown, and Quiet Hours scheduling so transient
  * fluctuations never spam notifications and nighttime alerts stay silent when desired.
@@ -86,7 +91,24 @@ class BatteryAlertEngine(
         localHourOfDay: Int = Instant.ofEpochMilli(reading.timestampMs)
             .atZone(ZoneId.systemDefault())
             .hour
-    ): List<BatteryAlertEvent> = synchronized(lock) {
+    ): List<BatteryAlertEvent> = evaluateWithQuietSplit(
+        reading = reading,
+        thresholds = thresholds,
+        localHourOfDay = localHourOfDay
+    ).notifiableAlerts
+
+    /**
+     * Evaluates all alerts once and splits notification-eligible alerts (filtered by Quiet Hours)
+     * from all triggered alerts (so silent Tasker / MacroDroid smart-plug cutoff intents like 80%
+     * charge target still fire overnight during Quiet Hours without waking the user).
+     */
+    fun evaluateWithQuietSplit(
+        reading: LiveBatteryReading,
+        thresholds: AlertThresholds,
+        localHourOfDay: Int = Instant.ofEpochMilli(reading.timestampMs)
+            .atZone(ZoneId.systemDefault())
+            .hour
+    ): AlertDispatchResult = synchronized(lock) {
         val alerts = mutableListOf<BatteryAlertEvent>()
         val clockMs = reading.elapsedRealtimeMs
 
@@ -101,7 +123,7 @@ class BatteryAlertEngine(
         evaluateTrickleSoak(reading, thresholds, clockMs, alerts)
         evaluateRapidHeating(reading, thresholds, clockMs, alerts)
 
-        if (!thresholds.quietHoursEnabled) {
+        val notifiable = if (!thresholds.quietHoursEnabled) {
             alerts
         } else {
             val inQuietHours = isWithinQuietHours(
@@ -121,6 +143,10 @@ class BatteryAlertEngine(
                 }
             }
         }
+        AlertDispatchResult(
+            notifiableAlerts = notifiable,
+            allTriggeredAlerts = alerts
+        )
     }
 
     fun reset() = synchronized(lock) {
@@ -409,11 +435,15 @@ class BatteryAlertEngine(
         val designMah = thresholds.designCapacityMah.coerceAtLeast(500).toDouble()
         val cRate = if (currentMa != null) currentMa / designMah else 0.0
 
-        // Avoid duplicating COLD_CHARGING when <= 5C (cold charge already fires there); focus on 5.1..12C + high C-rate.
+        // Avoid duplicating COLD_CHARGING when <= 5C AND coldChargeWarningEnabled is ON;
+        // if coldChargeWarningEnabled is OFF, still protect freezing cells from plating!
+        val coveredByColdCharge = thresholds.coldChargeWarningEnabled && reading.temperatureC <= COLD_CHARGE_TRIGGER_C
         val isPlatingRisk = isCharging &&
-            reading.temperatureC > COLD_CHARGE_TRIGGER_C &&
+            !coveredByColdCharge &&
             reading.temperatureC <= LITHIUM_PLATING_MAX_TEMP_C &&
-            ((reading.temperatureC <= 10.0 && cRate >= 0.35) || cRate >= 0.60)
+            ((reading.temperatureC <= COLD_CHARGE_TRIGGER_C && cRate >= 0.15) ||
+                (reading.temperatureC <= 10.0 && cRate >= 0.35) ||
+                cRate >= 0.60)
 
         if (!isCharging || reading.temperatureC >= LITHIUM_PLATING_RESET_TEMP_C || cRate < 0.25) {
             lithiumPlatingTriggered = false
@@ -501,7 +531,7 @@ class BatteryAlertEngine(
         while (recentTempWindow.isNotEmpty() && (clockMs - recentTempWindow.first().first) > RAPID_HEAT_WINDOW_MS) {
             recentTempWindow.removeFirst()
         }
-        while (recentTempWindow.size > 64) {
+        while (recentTempWindow.size > RAPID_HEAT_MAX_WINDOW_ENTRIES) {
             recentTempWindow.removeFirst()
         }
 
@@ -555,6 +585,7 @@ class BatteryAlertEngine(
         const val TRICKLE_SOAK_MIN_LEVEL_PCT = 98
         const val TRICKLE_SOAK_THRESHOLD_MS = 45L * 60_000L
         const val RAPID_HEAT_WINDOW_MS = 3L * 60_000L
+        const val RAPID_HEAT_MAX_WINDOW_ENTRIES = 160
         const val RAPID_HEAT_MIN_TEMP_C = 37.0
         const val RAPID_HEAT_RESET_TEMP_C = 34.0
         const val RAPID_HEAT_DELTA_C = 3.0

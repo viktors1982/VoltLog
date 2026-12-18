@@ -390,25 +390,43 @@ object ChargingSessionScorer {
         totalDurationMs: Long
     ): Pair<Long, Long> {
         val sorted = samples
-            .filter { it.sessionId == session.id || samples.size >= 2 }
-            .sortedBy { it.timestampMs }
+            .filter { s ->
+                if (session.id > 0L) {
+                    s.sessionId == session.id
+                } else {
+                    s.timestampMs in session.startTimeMs..session.endTimeMs &&
+                        s.mode == SessionMode.CHARGING
+                }
+            }
+            .sortedWith(compareBy<BatterySampleEntity> { it.timestampMs }.thenBy { it.id })
         if (sorted.size >= 2) {
             var cc = 0L
             var cv = 0L
             for (i in 0 until sorted.lastIndex) {
                 val a = sorted[i]
                 val b = sorted[i + 1]
-                val dt = (b.timestampMs - a.timestampMs).coerceIn(0L, 120_000L)
-                if (a.levelPercent < 80) cc += dt else cv += dt
+                val dt = (b.timestampMs - a.timestampMs).coerceAtLeast(0L)
+                if (dt == 0L) continue
+                val midLevel = (a.levelPercent + b.levelPercent) / 2.0
+                if (midLevel < 80.0) cc += dt else cv += dt
             }
-            if (cc + cv > 0L) return cc to cv
+            val measuredTotal = cc + cv
+            if (measuredTotal > 0L) {
+                if (totalDurationMs > 0L && measuredTotal != totalDurationMs) {
+                    val ccMs = ((cc.toDouble() / measuredTotal.toDouble()) * totalDurationMs).toLong()
+                        .coerceIn(0L, totalDurationMs)
+                    return ccMs to (totalDurationMs - ccMs)
+                }
+                return cc to cv
+            }
         }
-        val gain = (session.endLevel - session.startLevel).coerceAtLeast(1)
         val below80 = (minOf(session.endLevel, 80) - minOf(session.startLevel, 80)).coerceAtLeast(0)
         val above80 = (maxOf(session.endLevel, 80) - maxOf(session.startLevel, 80)).coerceAtLeast(0)
         // CV phase runs ~1.8x slower per % than CC phase
         val weightedTotal = below80 + above80 * 1.8
-        if (weightedTotal <= 0.0) return totalDurationMs to 0L
+        if (weightedTotal <= 0.0) {
+            return if (session.startLevel >= 80) 0L to totalDurationMs else totalDurationMs to 0L
+        }
         val ccFrac = (below80 / weightedTotal).coerceIn(0.0, 1.0)
         val ccMs = (totalDurationMs * ccFrac).toLong()
         return ccMs to (totalDurationMs - ccMs)

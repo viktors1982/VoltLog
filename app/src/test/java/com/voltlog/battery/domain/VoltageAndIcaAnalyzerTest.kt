@@ -107,4 +107,54 @@ class VoltageAndIcaAnalyzerTest {
         assertNotNull(ica.coulombicBalancePercent)
         assertEquals(99.0, ica.coulombicBalancePercent!!, 0.5)
     }
+
+    @Test
+    fun incrementalCapacity_handlesHighFrequency2SecondSamplesWithTinyVoltageStepsAndNoise() {
+        // Simulates real Android 2-5s telemetry where consecutive dV is only 0..2 mV (with ±1 mV jitter)
+        // and voltage flattens around the 3960-4000 mV graphite staging plateau.
+        val samples = mutableListOf<BatterySampleEntity>()
+        var qUah = 1_000_000L
+        var ts = 0L
+        var id = 1L
+
+        // Region 1: 3820 -> 3940 mV steep rise (120 mV over 40 samples = 3 mV/sample, 10 mAh/sample -> ~3333 mAh/V)
+        for (i in 0 until 40) {
+            val v = 3820 + i * 3 + (if (i % 3 == 0) -1 else 1)
+            samples.add(sample(id++, ts, 20 + i / 4, v, 2000.0, qUah))
+            qUah += 10_000L
+            ts += 5_000L
+        }
+        // Region 2: 3940 -> 3990 mV flat staging plateau (50 mV over 60 samples = <1 mV/sample, 12 mAh/sample -> ~14400 mAh/V PEAK!)
+        for (i in 0 until 60) {
+            val v = 3940 + (i * 50) / 60 + (if (i % 4 == 0) -1 else 0)
+            samples.add(sample(id++, ts, 30 + i / 2, v, 2000.0, qUah))
+            qUah += 12_000L
+            ts += 5_000L
+        }
+        // Region 3: 3990 -> 4150 mV steep tail (160 mV over 40 samples = 4 mV/sample, 10 mAh/sample -> ~2500 mAh/V)
+        for (i in 0 until 40) {
+            val v = 3990 + i * 4
+            samples.add(sample(id++, ts, 60 + i / 2, v, 1800.0, qUah))
+            qUah += 10_000L
+            ts += 5_000L
+        }
+
+        val ica = IncrementalCapacityAnalyzer.analyze(samples)
+        assertNotNull("Expected non-null dQ/dV peak on 5s noisy telemetry", ica.peakVoltageMv)
+        assertTrue("Expected peak near 3940-4010 mV plateau, got ${ica.peakVoltageMv}", ica.peakVoltageMv!! in 3920..4020)
+        assertTrue("Expected plateau peak > 9000 mAh/V, got ${ica.peakDqDvMahPerV}", (ica.peakDqDvMahPerV ?: 0.0) > 9_000.0)
+    }
+
+    @Test
+    fun voltageProfile_doesNotFalseFlagNormalFastChargingAsFuelGaugeJump() {
+        // 65W+ fast charging can legitimately rise +5% within 60 seconds
+        val fastCharge = listOf(
+            sample(1L, 0L, 20, 3900, 6000.0, 1_000_000L, SessionMode.CHARGING),
+            sample(2L, 55_000L, 25, 3960, 6000.0, 1_250_000L, SessionMode.CHARGING),
+            sample(3L, 110_000L, 30, 4010, 6000.0, 1_500_000L, SessionMode.CHARGING)
+        )
+        val report = VoltageProfileAnalyzer.analyze(fastCharge, internalResistanceMilliohms = 80.0)
+        assertEquals(0, report.suddenPercentJumpCount)
+        assertEquals(FuelGaugeHealth.CALIBRATED, report.fuelGaugeHealth)
+    }
 }

@@ -126,6 +126,7 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     openBenchmarkTrigger: Int = 0,
     openCalculatorTrigger: Int = 0,
+    calculatorInitialTab: Int? = null,
     onConsumeBenchmarkTrigger: () -> Unit = {},
     onConsumeCalculatorTrigger: () -> Unit = {}
 ) {
@@ -136,6 +137,7 @@ fun DashboardScreen(
     var isIgnoringBatteryOpt by remember { mutableStateOf(checkIgnoringBatteryOpt(context)) }
     var showBenchmarkSheet by remember { mutableStateOf(false) }
     var showCalculatorSheet by remember { mutableStateOf(false) }
+    var activeCalculatorInitialTab by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(openBenchmarkTrigger) {
         if (openBenchmarkTrigger > 0) {
@@ -145,6 +147,7 @@ fun DashboardScreen(
     }
     LaunchedEffect(openCalculatorTrigger) {
         if (openCalculatorTrigger > 0) {
+            activeCalculatorInitialTab = calculatorInitialTab
             showCalculatorSheet = true
             onConsumeCalculatorTrigger()
         }
@@ -221,7 +224,10 @@ fun DashboardScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = { showCalculatorSheet = true }) {
+                    IconButton(onClick = {
+                        activeCalculatorInitialTab = null
+                        showCalculatorSheet = true
+                    }) {
                         Icon(
                             imageVector = Icons.Rounded.Calculate,
                             contentDescription = stringResource(R.string.calc_title)
@@ -322,7 +328,8 @@ fun DashboardScreen(
                     chargingClassification = state.chargingClassification,
                     cRateStatus = state.cRateStatus,
                     bypassStatus = state.bypassStatus,
-                    thermalAndSpike = state.thermalAndSpike
+                    thermalAndSpike = state.thermalAndSpike,
+                    temperatureUnit = state.settings.temperatureUnit
                 )
             }
 
@@ -349,7 +356,10 @@ fun DashboardScreen(
             item {
                 ChargerBenchmarkLaunchCard(
                     onOpenBenchmark = { showBenchmarkSheet = true },
-                    onOpenCalculator = { showCalculatorSheet = true }
+                    onOpenCalculator = {
+                        activeCalculatorInitialTab = null
+                        showCalculatorSheet = true
+                    }
                 )
             }
 
@@ -412,8 +422,12 @@ fun DashboardScreen(
             liveDrawWatts = liveDischargeW,
             liveChargeWatts = liveChargeW,
             savedBenchmarks = state.savedBenchmarks,
-            onDismiss = { showCalculatorSheet = false },
-            temperatureUnit = state.settings.temperatureUnit
+            onDismiss = {
+                showCalculatorSheet = false
+                activeCalculatorInitialTab = null
+            },
+            temperatureUnit = state.settings.temperatureUnit,
+            initialTab = activeCalculatorInitialTab
         )
     }
 }
@@ -930,7 +944,8 @@ private fun HeroBatteryCard(
     chargingClassification: ChargingClassification? = null,
     cRateStatus: CRatePlatingStatus? = null,
     bypassStatus: BypassPowerStatus? = null,
-    thermalAndSpike: LiveThermalAndSpikeStatus? = null
+    thermalAndSpike: LiveThermalAndSpikeStatus? = null,
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
 ) {
     val semantic = LocalVoltLogColors.current
     val mode = reading?.mode ?: SessionMode.DISCHARGING_ACTIVE
@@ -1116,13 +1131,14 @@ private fun HeroBatteryCard(
                     }
                     if (showThermalTrendPill) {
                         val tStatus = thermalAndSpike!!
+                        val slopeStr = FormatUtils.formatTempSlopePerMin(tStatus.tempSlopeCPerMin, temperatureUnit)
                         val (trendText, trendColor) = when (tStatus.trend) {
                             ThermalVelocityTrend.HEATING_FAST ->
-                                stringResource(R.string.live_thermal_heating_fast, tStatus.tempSlopeCPerMin) to semantic.tempHotRed
+                                stringResource(R.string.live_thermal_heating_fast, slopeStr) to semantic.tempHotRed
                             ThermalVelocityTrend.WARMING ->
-                                stringResource(R.string.live_thermal_warming, tStatus.tempSlopeCPerMin) to semantic.tempAmber
+                                stringResource(R.string.live_thermal_warming, slopeStr) to semantic.tempAmber
                             ThermalVelocityTrend.COOLING ->
-                                stringResource(R.string.live_thermal_cooling, tStatus.tempSlopeCPerMin) to semantic.charging
+                                stringResource(R.string.live_thermal_cooling, slopeStr) to semantic.charging
                             ThermalVelocityTrend.STABLE -> "" to semantic.idle
                         }
                         if (trendText.isNotEmpty()) {

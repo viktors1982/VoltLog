@@ -46,6 +46,7 @@ object VoltageProfileAnalyzer {
     private const val HIGH_VOLTAGE_CEILING_MV = 4380
     private const val LOW_VOLTAGE_SAG_MV = 3550
     private const val SUDDEN_JUMP_MIN_DELTA_PCT = 4
+    private const val SUDDEN_CHARGE_JUMP_MIN_DELTA_PCT = 8
     private const val SUDDEN_JUMP_MAX_GAP_MS = 60_000L
 
     fun analyze(
@@ -111,15 +112,22 @@ object VoltageProfileAnalyzer {
             }
         }
 
-        // Detect sudden percentage jumps (fuel gauge drift / sudden shutdown risk)
+        // Detect sudden percentage jumps (fuel gauge drift / sudden shutdown risk).
+        // Ignore normal fast-charging upward steps (< 8%/min) so 65W-100W chargers aren't false positives.
         var suddenJumps = 0
         for (i in 0 until valid.lastIndex) {
             val a = valid[i]
             val b = valid[i + 1]
             val dt = b.timestampMs - a.timestampMs
             if (dt in 1L..SUDDEN_JUMP_MAX_GAP_MS && a.sessionId == b.sessionId) {
-                val deltaPct = abs(b.levelPercent - a.levelPercent)
-                if (deltaPct >= SUDDEN_JUMP_MIN_DELTA_PCT) {
+                val signedDelta = b.levelPercent - a.levelPercent
+                val isChargingPair = a.mode == SessionMode.CHARGING && b.mode == SessionMode.CHARGING
+                val isAbnormalJump = if (isChargingPair) {
+                    signedDelta <= -SUDDEN_JUMP_MIN_DELTA_PCT || signedDelta >= SUDDEN_CHARGE_JUMP_MIN_DELTA_PCT
+                } else {
+                    abs(signedDelta) >= SUDDEN_JUMP_MIN_DELTA_PCT
+                }
+                if (isAbnormalJump) {
                     suddenJumps += 1
                 }
             }
@@ -182,6 +190,9 @@ object IncrementalCapacityAnalyzer {
 
     private const val VOLTAGE_STEP_MV = 40
     private const val MIN_VOLTAGE_SPAN_MV = 80
+    private const val MIN_ANCHOR_DV_MV = 20
+    private const val MAX_ANCHOR_DV_MV = 250
+    private const val RESET_DROP_MV = 35
 
     fun analyze(
         chargingSamples: List<BatterySampleEntity>,
@@ -248,25 +259,44 @@ object IncrementalCapacityAnalyzer {
         val maxV = samples.maxOf { it.voltageMv }
         if (maxV - minV < MIN_VOLTAGE_SPAN_MV) return emptyList()
 
-        // Accumulate positive ΔQ per voltage bin across consecutive ascending-voltage pairs in same session
+        // Anchor-stepped ΔQ/ΔV integration per session so high-frequency (2–5 s) telemetry
+        // with 0–2 mV/sample rises and ±2 mV ADC noise preserves full ΔQ across flat staging plateaus.
         val binDeltaQ = LinkedHashMap<Int, Double>()
         val binDeltaV = LinkedHashMap<Int, Double>()
 
-        for (i in 0 until samples.lastIndex) {
-            val a = samples[i]
-            val b = samples[i + 1]
-            if (a.sessionId != b.sessionId) continue
-            val dvMv = b.voltageMv - a.voltageMv
-            if (dvMv !in 5..250) continue
-            val qA = a.chargeCounterUah ?: continue
-            val qB = b.chargeCounterUah ?: continue
-            val dqMah = (qB - qA) / 1000.0
-            if (dqMah <= 0.0 || dqMah > 1500.0) continue
-
-            val midV = ((a.voltageMv + b.voltageMv) / 2)
-            val binCenter = ((midV / VOLTAGE_STEP_MV) * VOLTAGE_STEP_MV) + (VOLTAGE_STEP_MV / 2)
-            binDeltaQ[binCenter] = (binDeltaQ[binCenter] ?: 0.0) + dqMah
-            binDeltaV[binCenter] = (binDeltaV[binCenter] ?: 0.0) + (dvMv / 1000.0)
+        val bySession = samples.groupBy { it.sessionId }
+        for ((_, sessionSamples) in bySession) {
+            if (sessionSamples.size < 2) continue
+            var anchor = sessionSamples[0]
+            for (i in 1 until sessionSamples.size) {
+                val curr = sessionSamples[i]
+                val dvMv = curr.voltageMv - anchor.voltageMv
+                if (dvMv <= -RESET_DROP_MV) {
+                    // Significant voltage dip (e.g. heavy load / thermal pause) — re-anchor cleanly
+                    anchor = curr
+                    continue
+                }
+                if (dvMv < MIN_ANCHOR_DV_MV) {
+                    continue
+                }
+                if (dvMv > MAX_ANCHOR_DV_MV) {
+                    // Large discontinuity gap — skip pair and advance anchor
+                    anchor = curr
+                    continue
+                }
+                val qA = anchor.chargeCounterUah
+                val qB = curr.chargeCounterUah
+                if (qA != null && qB != null) {
+                    val dqMah = (qB - qA) / 1000.0
+                    if (dqMah > 0.0 && dqMah <= 2500.0) {
+                        val midV = (anchor.voltageMv + curr.voltageMv) / 2
+                        val binCenter = ((midV / VOLTAGE_STEP_MV) * VOLTAGE_STEP_MV) + (VOLTAGE_STEP_MV / 2)
+                        binDeltaQ[binCenter] = (binDeltaQ[binCenter] ?: 0.0) + dqMah
+                        binDeltaV[binCenter] = (binDeltaV[binCenter] ?: 0.0) + (dvMv / 1000.0)
+                    }
+                }
+                anchor = curr
+            }
         }
 
         return binDeltaQ.keys

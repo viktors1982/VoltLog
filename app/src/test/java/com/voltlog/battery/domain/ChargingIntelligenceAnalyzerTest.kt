@@ -154,4 +154,57 @@ class ChargingIntelligenceAnalyzerTest {
         assertTrue(harshScore.score < 54)
         assertTrue(harshScore.cvTaperDurationMs > 0L)
     }
+
+    @Test
+    fun chargingSessionScorer_ignoresUnrelatedSessionSamplesAndScalesCcCvToSessionDuration() {
+        val targetSession = session(
+            id = 42L,
+            mode = SessionMode.CHARGING,
+            plugType = PlugType.AC,
+            durationMs = 3_600_000L, // 60 min total
+            startLevel = 40,
+            endLevel = 100
+        )
+        fun sampleFor(sessId: Long, tsOffsetMs: Long, level: Int) =
+            com.voltlog.battery.data.local.BatterySampleEntity(
+                id = tsOffsetMs,
+                sessionId = sessId,
+                timestampMs = targetSession.startTimeMs + tsOffsetMs,
+                elapsedRealtimeMs = tsOffsetMs,
+                uptimeMs = tsOffsetMs,
+                mode = SessionMode.CHARGING,
+                levelPercent = level,
+                currentNowMa = 2500.0,
+                currentAvgMa = 2500.0,
+                powerMw = 10_000.0,
+                voltageMv = 4150,
+                temperatureTenthsC = 320,
+                chargeCounterUah = level * 50_000L,
+                plugType = PlugType.AC,
+                chargeStatus = BatteryChargeStatus.CHARGING,
+                health = BatteryHealthState.GOOD,
+                isScreenOn = false,
+                isPowerSaveMode = false,
+                cycleCount = 10,
+                rawCurrentNow = -2_500_000
+            )
+
+        // Mix target session samples (50% CC below 80%, 50% CV >= 80%, with 15-min downsampled gaps!)
+        // PLUS unrelated session 99 samples all at 100% that must NOT contaminate session 42.
+        val mixedSamples = listOf(
+            sampleFor(42L, 0L, 40),
+            sampleFor(42L, 900_000L, 60),
+            sampleFor(42L, 1_800_000L, 80),
+            sampleFor(42L, 2_700_000L, 92),
+            sampleFor(42L, 3_600_000L, 100),
+            sampleFor(99L, 100_000L, 100),
+            sampleFor(99L, 200_000L, 100),
+            sampleFor(99L, 3_500_000L, 100)
+        )
+
+        val score = ChargingSessionScorer.score(targetSession, 5000, mixedSamples)!!
+        assertEquals(3_600_000L, score.ccPhaseDurationMs + score.cvTaperDurationMs)
+        assertEquals(1_800_000L, score.ccPhaseDurationMs)
+        assertEquals(1_800_000L, score.cvTaperDurationMs)
+    }
 }

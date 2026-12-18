@@ -269,4 +269,147 @@ class OptimizationAndPlannerTest {
         assertEquals(15_500_000_000L, importedSample.energyCounterNwh)
         assertTrue(importedSample.isPowerSaveMode)
     }
+
+    @Test
+    fun lifespanAndSmartPlanner_baselineSymmetryAndLargeBatteryWattageFit() {
+        // 0-100% at cool 20°C must compare as exact 1.00x against the 0-100% baseline at the same temp
+        val coolFull = LifespanProjectionEngine.simulate(0, 100, 20.0, 1.0, 5000)
+        assertEquals(1.0, coolFull.lifespanMultiplierVsFull, 0.01)
+
+        // Large 10,000 mAh tablet from 5% -> 100% with 3h 05m (185 min) until wake-up:
+        // 15W needs ~190 min + 10m buffer = 200 min (> 185 min), so planner must NOT blindly pick 15W;
+        // it must pick >= 20W so charging actually finishes before wake-up!
+        val tabletPlan = SmartChargePlanner.plan(
+            currentLevelPercent = 5,
+            targetLevelPercent = 100,
+            currentMinuteOfDay = 3 * 60 + 55,
+            wakeUpMinuteOfDay = 7 * 60,
+            chargerWatts = 45.0,
+            designCapacityMah = 10_000
+        )
+        assertTrue(
+            "Expected recommended wattage >= 20W for 10,000 mAh tablet in 185 min, got ${tabletPlan.recommendedCoolChargerWatts}W",
+            tabletPlan.recommendedCoolChargerWatts >= 20
+        )
+        val simAtRec = BatteryRuntimeSimulator.simulateCharge(
+            startLevelPercent = 5,
+            targetLevelPercent = 100,
+            designCapacityMah = 10_000,
+            chargerWatts = tabletPlan.recommendedCoolChargerWatts.toDouble()
+        )
+        assertTrue(
+            "Recommended ${tabletPlan.recommendedCoolChargerWatts}W charger (${simAtRec.estimatedMinutes}m) must finish before wake-up (185m)",
+            simAtRec.estimatedMinutes + 10L <= 185L
+        )
+    }
+
+    @Test
+    fun alertEngine_quietHoursAllowsSilentAutomationBroadcasts_andRapidHeatingWorksAt2sSampling_andFreezingPlatingGuardWorksWhenColdOff() {
+        val engine = BatteryAlertEngine(alertCooldownMs = 60_000L)
+        fun mkReading(elapsedMs: Long, level: Int, tempTenths: Int, ma: Double) = LiveBatteryReading(
+            timestampMs = 1_750_000_000_000L + elapsedMs,
+            elapsedRealtimeMs = elapsedMs,
+            uptimeMs = elapsedMs,
+            levelPercent = level,
+            currentNowMa = ma,
+            currentAvgMa = ma,
+            powerMw = ma * 4.1,
+            voltageMv = 4100,
+            temperatureTenthsC = tempTenths,
+            chargeCounterUah = 3_000_000L,
+            plugType = PlugType.AC,
+            chargeStatus = BatteryChargeStatus.CHARGING,
+            health = BatteryHealthState.GOOD,
+            technology = "Li-ion",
+            isScreenOn = false,
+            isPowerSaveMode = false,
+            cycleCount = 12,
+            mode = SessionMode.CHARGING,
+            rawCurrentNow = (-ma * 1000).toInt(),
+            rawCurrentAvg = (-ma * 1000).toInt(),
+            detectedPolarity = DetectedPolarity.INVERTED
+        )
+
+        // 1. Quiet Hours at 02:00: 80% notification is silenced, but allTriggeredAlerts STILL includes
+        //    CHARGE_TARGET_REACHED so offline Tasker smart-plug cutoffs execute overnight!
+        val quietThresholds = AlertThresholds(
+            chargeAlarmEnabled = true,
+            chargeTargetPercent = 80,
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            quietHoursEnabled = true,
+            quietHoursStartHour = 23,
+            quietHoursEndHour = 7
+        )
+        val dispatch = engine.evaluateWithQuietSplit(
+            reading = mkReading(1_000L, 80, 300, 2000.0),
+            thresholds = quietThresholds,
+            localHourOfDay = 2
+        )
+        assertTrue("Notification must be silenced during quiet hours", dispatch.notifiableAlerts.isEmpty())
+        assertTrue(
+            "Automation trigger must still fire during quiet hours",
+            dispatch.allTriggeredAlerts.any { it.type == BatteryAlertType.CHARGE_TARGET_REACHED }
+        )
+
+        // 2. Rapid heating over 85 samples at 2-second sampling (2m 50s total, +3.4°C rise)
+        engine.reset()
+        val heatThresholds = AlertThresholds(
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            rapidHeatingAlertEnabled = true
+        )
+        var rapidFired = false
+        for (i in 0..85) {
+            val tempTenths = 345 + (i * 34) / 85 // 34.5°C -> 37.9°C over 170 seconds
+            val res = engine.evaluate(mkReading(i * 2_000L, 50, tempTenths, 2000.0), heatThresholds, localHourOfDay = 12)
+            if (res.any { it.type == BatteryAlertType.RAPID_HEATING }) rapidFired = true
+        }
+        assertTrue("RAPID_HEATING must fire across 85 samples at 2s sampling (< 3 min)", rapidFired)
+
+        // 3. Freezing charging at 3.0°C when coldChargeWarningEnabled = false -> LITHIUM_PLATING_RISK must still protect!
+        engine.reset()
+        val platingOnly = AlertThresholds(
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            lithiumPlatingAlertEnabled = true,
+            designCapacityMah = 5000
+        )
+        val freezingAlerts = engine.evaluate(mkReading(5_000L, 40, 30, 1500.0), platingOnly, localHourOfDay = 12)
+        assertTrue(
+            "LITHIUM_PLATING_RISK must protect freezing cells when coldChargeWarningEnabled is false",
+            freezingAlerts.any { it.type == BatteryAlertType.LITHIUM_PLATING_RISK }
+        )
+    }
+
+    @Test
+    fun diagnosticReportGenerator_usesHumanReadableLabelsInsteadOfRawEnumNames() {
+        val plan = BatteryOptimizationPlan(
+            careScore = 68,
+            recommendations = listOf(
+                OptimizationRecommendation(
+                    type = OptimizationRecommendationType.ENABLE_80_LIMIT,
+                    impact = RecommendationImpact.HIGH,
+                    target = com.voltlog.battery.data.model.OptimizationActionTarget.CHARGING_LIMIT,
+                    primaryMetric = 25.0,
+                    secondaryMetric = 80.0
+                )
+            ),
+            estimatedExtraSotMinutes = 0,
+            estimatedExtraLifespanPercent = 45
+        )
+        val md = BatteryDiagnosticReportGenerator.generateMarkdown(
+            DiagnosticReportInput(
+                deviceName = "Google Pixel 10 Pro XL",
+                androidVersion = "Android 17 (API 36)",
+                appVersion = "v3.0.0",
+                designCapacityMah = 5200,
+                icaReport = IncrementalCapacityReport(emptyList(), 3960, 14500.0, 99.1, 3000.0, 2973.0),
+                optimizationPlan = plan
+            )
+        )
+        assertFalse("Should not leak raw enum ENABLE_80_LIMIT", md.contains("ENABLE_80_LIMIT"))
+        assertTrue("Should contain human-readable recommendation", md.contains("Stop charging near 80%"))
+        assertTrue("Should format peak voltage cleanly", md.contains("3.96 V (3960 mV)"))
+    }
 }

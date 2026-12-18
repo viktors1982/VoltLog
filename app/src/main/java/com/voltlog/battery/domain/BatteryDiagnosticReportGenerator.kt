@@ -82,7 +82,7 @@ object BatteryDiagnosticReportGenerator {
                 String.format(
                     Locale.US,
                     "- **Lifecycle Stage:** %s | **Fade Rate:** %.2f%%/100 cycles | **RUL to 80%%:** ~%d cycles (%s) | **to 70%%:** %s",
-                    rul.stage.name,
+                    formatLifecycleStage(rul.stage),
                     rul.degradationPctPer100Cycles,
                     rul.estimatedRemainingCyclesTo80,
                     m80,
@@ -96,7 +96,7 @@ object BatteryDiagnosticReportGenerator {
                     Locale.US,
                     "- **Internal Resistance:** %.0f mOhm (%s, %.0f mV/A sag, %d transitions)",
                     ir.medianMilliohms,
-                    ir.condition.name,
+                    ir.condition.name.lowercase(Locale.US).replaceFirstChar { it.uppercaseChar() },
                     ir.voltageSagPerAmpMv,
                     ir.pairCount
                 )
@@ -108,7 +108,7 @@ object BatteryDiagnosticReportGenerator {
                     Locale.US,
                     "- **Calendar Aging (SEI Index):** %.2fx (%s) | Est. Calendar Fade: %.1f%%/yr | >=85%% SoC Dwell: %.0f%%",
                     cal.seiStressMultiplier,
-                    cal.risk.name,
+                    cal.risk.name.lowercase(Locale.US).replaceFirstChar { it.uppercaseChar() },
                     cal.estimatedAnnualFadePct,
                     cal.highSocPercent
                 )
@@ -131,7 +131,7 @@ object BatteryDiagnosticReportGenerator {
                 String.format(
                     Locale.US,
                     "- **Voltage & Fuel Gauge:** %s | Range: %d–%d mV | Sudden %% Jumps: %d",
-                    vp.fuelGaugeHealth.name,
+                    formatFuelGaugeHealth(vp.fuelGaugeHealth),
                     vp.minObservedMv ?: 0,
                     vp.maxObservedMv ?: 0,
                     vp.suddenPercentJumpCount
@@ -140,7 +140,7 @@ object BatteryDiagnosticReportGenerator {
         }
         input.icaReport?.let { ica ->
             if (ica.peakVoltageMv != null || ica.coulombicBalancePercent != null) {
-                val peakStr = ica.peakVoltageMv?.let { "${it / 1000.0}V" } ?: "N/A"
+                val peakStr = ica.peakVoltageMv?.let { String.format(Locale.US, "%.2f V (%d mV)", it / 1000.0, it) } ?: "N/A"
                 val cbStr = ica.coulombicBalancePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "N/A"
                 appendLine("- **dQ/dV Peak Voltage:** $peakStr | **Coulombic Balance:** $cbStr")
             }
@@ -213,8 +213,46 @@ object BatteryDiagnosticReportGenerator {
             appendLine()
             appendLine("## 4. Top Optimization Actions")
             recs.take(5).forEachIndexed { idx, rec ->
-                appendLine("${idx + 1}. [${rec.impact.name}] ${rec.type.name}")
+                appendLine("${idx + 1}. [${rec.impact.name}] ${formatRecommendationSummary(rec)}")
             }
         }
+    }
+
+    private fun formatLifecycleStage(stage: BatteryLifecycleStage): String = when (stage) {
+        BatteryLifecycleStage.FRESH -> "Fresh Linear Plateau"
+        BatteryLifecycleStage.STEADY_DECLINE -> "Steady Linear Decline"
+        BatteryLifecycleStage.APPROACHING_KNEE -> "Approaching Knee Point"
+        BatteryLifecycleStage.PAST_KNEE -> "Past Knee Point (<80%)"
+    }
+
+    private fun formatFuelGaugeHealth(health: FuelGaugeHealth): String = when (health) {
+        FuelGaugeHealth.CALIBRATED -> "Calibrated"
+        FuelGaugeHealth.MINOR_DRIFT -> "Minor Drift"
+        FuelGaugeHealth.RECALIBRATION_RECOMMENDED -> "Recalibration Recommended"
+    }
+
+    private fun formatRecommendationSummary(rec: OptimizationRecommendation): String = when (rec.type) {
+        OptimizationRecommendationType.ENABLE_80_LIMIT ->
+            "Stop charging near ${(rec.secondaryMetric ?: 80.0).toInt()}% more often (current compliance: ${(rec.primaryMetric ?: 0.0).toInt()}%)"
+        OptimizationRecommendationType.AVOID_100_SOAK ->
+            String.format(Locale.US, "Avoid overnight 100%% trickle soak (%.1f h logged at 98–100%%)", rec.primaryMetric ?: 0.0)
+        OptimizationRecommendationType.COOL_CHARGING_HABITS ->
+            String.format(Locale.US, "Reduce high-temperature stress (thermal score %.0f/100, peak %.1f °C)", rec.secondaryMetric ?: 60.0, rec.primaryMetric ?: 40.0)
+        OptimizationRecommendationType.REDUCE_WIRELESS_HEAT ->
+            String.format(Locale.US, "Prefer wired charging when warm (wireless ran +%.1f °C hotter)", rec.primaryMetric ?: 3.0)
+        OptimizationRecommendationType.LOWER_DISPLAY_DRAIN ->
+            String.format(Locale.US, "Optimize display brightness & 120 Hz (+%.0f%% draw penalty, ~+%.0f min SoT gain)", rec.primaryMetric ?: 25.0, rec.secondaryMetric ?: 45.0)
+        OptimizationRecommendationType.SWITCH_5G_TO_4G ->
+            String.format(Locale.US, "Prefer 4G/LTE or Wi-Fi in weak signal (+%.0f%% 5G drain penalty)", rec.primaryMetric ?: 20.0)
+        OptimizationRecommendationType.FIX_OVERNIGHT_WAKELOCKS ->
+            String.format(Locale.US, "Restrict noisy overnight background apps (avg -%.2f%%/h idle drain)", rec.primaryMetric ?: 1.5)
+        OptimizationRecommendationType.REDUCE_DEEP_DISCHARGES ->
+            "Avoid deep discharges below 15% (${(rec.primaryMetric ?: 2.0).toInt()} deep cycles detected)"
+        OptimizationRecommendationType.USE_BATTERY_SAVER ->
+            String.format(Locale.US, "Use Battery Saver when needed (saves %.0f%%, ~+%.0f min SoT)", rec.primaryMetric ?: 15.0, rec.secondaryMetric ?: 35.0)
+        OptimizationRecommendationType.FUEL_GAUGE_CALIBRATION_CHECK ->
+            "Recalibrate battery fuel gauge (${(rec.primaryMetric ?: 3.0).toInt()} sudden % jumps detected)"
+        OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
+            "Top-tier battery care habits — thermal, charging, and standby telemetry are healthy"
     }
 }

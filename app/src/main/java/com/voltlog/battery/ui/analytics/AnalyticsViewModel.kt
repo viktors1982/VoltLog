@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -155,7 +156,8 @@ private data class SampleLabBundle(
     val icaReport: IncrementalCapacityReport,
     val hourlyHeatmap: HourlyDrainHeatmap,
     val displayPower: DisplayPowerReport,
-    val powerSaveRoi: PowerSaveRoiReport
+    val powerSaveRoi: PowerSaveRoiReport,
+    val hardwareSohPercent: Int? = null
 )
 
 private data class GlobalHealthBundle(
@@ -265,7 +267,7 @@ class AnalyticsViewModel(
             weeklyBreakdown = weekly,
             recentSessions7d = recentSessions7d
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     private val windowSpecFlow = combine(
         selectedRange,
@@ -308,7 +310,7 @@ class AnalyticsViewModel(
                 trickleSoak = trickleSoak
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     // Decoupled from per-sample Room emissions so UsageStatsManager IPC + sample analytics
     // refresh on range change, 60s tick, or ON_RESUME on Dispatchers.IO.
@@ -338,11 +340,15 @@ class AnalyticsViewModel(
                 sinceMs = sinceMs,
                 designCapacityMah = designCapacityMah
             )
+            val hardwareSoh = withContext(Dispatchers.IO) {
+                runCatching { batteryRepository.readPrivilegedBatteryInfo().stateOfHealthPercent }.getOrNull()
+            }
             emit(
                 labResults.copy(
                     hasUsageAccess = usageGranted,
                     appDrainItems = items,
-                    networkDrainComparison = networkComparison
+                    networkDrainComparison = networkComparison,
+                    hardwareSohPercent = hardwareSoh
                 )
             )
         }
@@ -364,11 +370,10 @@ class AnalyticsViewModel(
             thermalReport = labBundle.thermalExposure
         )
         val live = batteryRepository.liveReading.value
-        val privInfo = runCatching { batteryRepository.readPrivilegedBatteryInfo() }.getOrNull()
         val rulForecast = BatteryRulForecaster.forecast(
             healthReport = globalBundle.healthReport,
             hardwareCycleCount = live?.cycleCount,
-            hardwareSohPercent = privInfo?.stateOfHealthPercent,
+            hardwareSohPercent = labBundle.hardwareSohPercent,
             internalResistance = labBundle.internalResistance,
             longevityReport = globalBundle.longevityCoach
         )
@@ -418,7 +423,7 @@ class AnalyticsViewModel(
             powerSaveRoi = labBundle.powerSaveRoi,
             optimizationPlan = optimizationPlan
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AnalyticsUiState()
@@ -553,31 +558,33 @@ class AnalyticsViewModel(
             try {
                 val state = uiState.value
                 val live = batteryRepository.liveReading.value
-                val reportText = BatteryDiagnosticReportGenerator.generateMarkdown(
-                    DiagnosticReportInput(
-                        deviceName = FormatUtils.formatDeviceName(Build.MANUFACTURER, Build.MODEL),
-                        androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                        appVersion = "v${BuildConfig.VERSION_NAME}",
-                        designCapacityMah = state.designCapacityMah,
-                        hardwareCycleCount = live?.cycleCount,
-                        healthReport = state.healthReport,
-                        rulForecast = state.rulForecast,
-                        internalResistance = state.internalResistance,
-                        calendarAging = state.calendarAging,
-                        socWindow = state.socWindow,
-                        voltageProfile = state.voltageProfile,
-                        icaReport = state.icaReport,
-                        thermalExposure = state.thermalExposure,
-                        trickleSoak = state.trickleSoak,
-                        chargingSources = state.chargingSources,
-                        networkComparison = state.networkDrainComparison,
-                        displayPower = state.displayPower,
-                        dozeReport = state.dozeReport,
-                        powerSaveRoi = state.powerSaveRoi,
-                        hourlyHeatmap = state.hourlyHeatmap,
-                        optimizationPlan = state.optimizationPlan
+                val reportText = withContext(Dispatchers.Default) {
+                    BatteryDiagnosticReportGenerator.generateMarkdown(
+                        DiagnosticReportInput(
+                            deviceName = FormatUtils.formatDeviceName(Build.MANUFACTURER, Build.MODEL),
+                            androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                            appVersion = "v${BuildConfig.VERSION_NAME}",
+                            designCapacityMah = state.designCapacityMah,
+                            hardwareCycleCount = live?.cycleCount,
+                            healthReport = state.healthReport,
+                            rulForecast = state.rulForecast,
+                            internalResistance = state.internalResistance,
+                            calendarAging = state.calendarAging,
+                            socWindow = state.socWindow,
+                            voltageProfile = state.voltageProfile,
+                            icaReport = state.icaReport,
+                            thermalExposure = state.thermalExposure,
+                            trickleSoak = state.trickleSoak,
+                            chargingSources = state.chargingSources,
+                            networkComparison = state.networkDrainComparison,
+                            displayPower = state.displayPower,
+                            dozeReport = state.dozeReport,
+                            powerSaveRoi = state.powerSaveRoi,
+                            hourlyHeatmap = state.hourlyHeatmap,
+                            optimizationPlan = state.optimizationPlan
+                        )
                     )
-                )
+                }
                 val subject = context.getString(R.string.diagnostic_report_subject)
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"

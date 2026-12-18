@@ -226,6 +226,22 @@ object FormatUtils {
         return String.format(locale, "%s%.1f %s", sign, clean, suffix)
     }
 
+    fun formatTempSlopePerMin(
+        slopeCPerMin: Double,
+        unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (!slopeCPerMin.isFinite()) return "—"
+        val converted = when (unit) {
+            TemperatureUnit.CELSIUS -> slopeCPerMin
+            TemperatureUnit.FAHRENHEIT -> celsiusDeltaToFahrenheit(slopeCPerMin)
+        }
+        val clean = if (abs(converted) < 0.05) 0.0 else converted
+        val sign = if (clean > 0.0) "+" else ""
+        val suffix = if (unit == TemperatureUnit.FAHRENHEIT) "°F/m" else "°C/m"
+        return String.format(locale, "%s%.1f%s", sign, clean, suffix)
+    }
+
     fun formatDeviceName(manufacturer: String?, model: String?): String {
         val mfr = manufacturer.orEmpty().trim()
         val mdl = model.orEmpty().trim()

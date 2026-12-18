@@ -214,4 +214,59 @@ class DrainAndSleepDiagnosticsTest {
         assertEquals(ThermalVelocityTrend.COOLING, coolStatus.trend)
         assertFalse(coolStatus.isPowerSpike)
     }
+
+    @Test
+    fun displayTelemetryReader_normalizes4095OemScaleMonotonicallyWithoutJump() {
+        // On a 12-bit 0..4095 OEM backlight, raw=245 is ~6% and raw=286 is ~7% (must NEVER jump 96% -> 28%!)
+        assertEquals(6, DisplayTelemetryReader.normalizeBrightnessToPercent(245, configuredMaxScale = 4095))
+        assertEquals(7, DisplayTelemetryReader.normalizeBrightnessToPercent(286, configuredMaxScale = 4095))
+        assertEquals(50, DisplayTelemetryReader.normalizeBrightnessToPercent(2048, configuredMaxScale = 4095))
+        assertEquals(100, DisplayTelemetryReader.normalizeBrightnessToPercent(4095, configuredMaxScale = 4095))
+    }
+
+    @Test
+    fun dozeEfficiencyAnalyzer_emptySessionsReturnsZeroScoreInsteadOfMisleading100() {
+        val empty = DozeEfficiencyAnalyzer.analyze(emptyList(), 5000)
+        assertEquals(0, empty.idleSessionCount)
+        assertEquals(0, empty.dozeEfficiencyScore)
+    }
+
+    @Test
+    fun powerSpikeDetector_detectsRecentRapidHeatingEvenAfterLongStableBuffer() {
+        fun live(elapsedSec: Long, tempTenths: Int, ma: Double) = LiveBatteryReading(
+            timestampMs = 1_750_000_000_000L + elapsedSec * 1000L,
+            elapsedRealtimeMs = elapsedSec * 1000L,
+            uptimeMs = elapsedSec * 1000L,
+            levelPercent = 60,
+            currentNowMa = ma,
+            currentAvgMa = ma,
+            powerMw = ma * 3.9,
+            voltageMv = 3900,
+            temperatureTenthsC = tempTenths,
+            chargeCounterUah = 3_000_000L,
+            plugType = PlugType.NONE,
+            chargeStatus = BatteryChargeStatus.DISCHARGING,
+            health = BatteryHealthState.GOOD,
+            technology = "Li-ion",
+            isScreenOn = true,
+            isPowerSaveMode = false,
+            cycleCount = 10,
+            mode = SessionMode.DISCHARGING_ACTIVE,
+            rawCurrentNow = (-ma * 1000).toInt(),
+            rawCurrentAvg = (-ma * 1000).toInt(),
+            detectedPolarity = DetectedPolarity.INVERTED
+        )
+
+        // 25 minutes of stable 31.0 °C followed by +2.4 °C rise over the last 2 minutes (~1.2 °C/min -> HEATING_FAST)
+        val buffer = mutableListOf<LiveBatteryReading>()
+        for (min in 0..25) {
+            buffer.add(live(min * 60L, 310, -400.0))
+        }
+        buffer.add(live(26 * 60L, 322, -900.0))
+        buffer.add(live(27 * 60L, 334, -950.0))
+
+        val status = PowerSpikeDetector.analyze(buffer)!!
+        assertEquals(ThermalVelocityTrend.HEATING_FAST, status.trend)
+        assertTrue("Expected slope >= 0.7 C/min, got ${status.tempSlopeCPerMin}", status.tempSlopeCPerMin >= 0.7)
+    }
 }

@@ -420,13 +420,17 @@ class BatteryMonitorService : LifecycleService() {
 
     private fun evaluateAndDispatchAlerts(reading: LiveBatteryReading) {
         val settings = cachedSettings
-        val alerts = alertEngine.evaluate(
+        val dispatch = alertEngine.evaluateWithQuietSplit(
             reading = reading,
             thresholds = settings.toAlertThresholds()
         )
-        alerts.forEach { event ->
+        dispatch.notifiableAlerts.forEach { event ->
             postAlertNotification(event)
-            if (settings.automationBroadcastsEnabled) {
+        }
+        // Emit silent local Tasker / MacroDroid broadcasts for ALL triggered alerts even during
+        // Quiet Hours so overnight 80% smart-plug cutoffs execute without waking the user.
+        if (settings.automationBroadcastsEnabled) {
+            dispatch.allTriggeredAlerts.forEach { event ->
                 AutomationBroadcastEmitter.emitAlert(
                     context = this,
                     event = event,
@@ -783,8 +787,9 @@ class BatteryMonitorService : LifecycleService() {
 
             BatteryAlertType.RAPID_HEATING -> {
                 val riseC = (event.thresholdValue ?: 30) / 10.0
+                val deltaStr = FormatUtils.formatSignedTempDelta(riseC, tempUnit)
                 localized.getString(R.string.alert_rapid_heating_title, tempStr) to
-                    localized.getString(R.string.alert_rapid_heating_body, riseC)
+                    localized.getString(R.string.alert_rapid_heating_body, deltaStr)
             }
         }
 

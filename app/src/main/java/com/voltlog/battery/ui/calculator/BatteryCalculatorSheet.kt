@@ -24,12 +24,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +52,7 @@ import kotlin.math.roundToInt
 private const val TAB_DISCHARGE = 0
 private const val TAB_CHARGE = 1
 private const val TAB_LIFESPAN = 2
-private const val TAB_SMART_PLAN = 3
+const val CALCULATOR_TAB_SMART_PLAN = 3
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -61,13 +63,17 @@ fun BatteryCalculatorSheet(
     savedBenchmarks: List<ChargerBenchmarkEntity>,
     onDismiss: () -> Unit,
     liveChargeWatts: Double? = null,
-    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    initialTab: Int? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val semantic = LocalVoltLogColors.current
 
-    var activeTab by rememberSaveable {
-        mutableIntStateOf(if (liveChargeWatts != null && liveDrawWatts == null) TAB_CHARGE else TAB_DISCHARGE)
+    var activeTab by rememberSaveable(initialTab) {
+        mutableIntStateOf(
+            initialTab?.coerceIn(TAB_DISCHARGE, CALCULATOR_TAB_SMART_PLAN)
+                ?: if (liveChargeWatts != null && liveDrawWatts == null) TAB_CHARGE else TAB_DISCHARGE
+        )
     }
 
     // Discharge tab state (clamped to slider bounds 0.2..12.0 W)
@@ -94,7 +100,20 @@ fun BatteryCalculatorSheet(
 
     // v3.0 Smart Overnight Plan state
     var wakeHour by rememberSaveable { mutableIntStateOf(7) }
-    var planTargetPct by rememberSaveable { mutableIntStateOf(80) }
+    var planTargetPct by rememberSaveable { mutableIntStateOf(if (currentLevelPercent < 80) 80 else 100) }
+    var currentMinuteOfDay by remember {
+        val now = LocalTime.now()
+        mutableIntStateOf(now.hour * 60 + now.minute)
+    }
+    LaunchedEffect(activeTab) {
+        if (activeTab == CALCULATOR_TAB_SMART_PLAN) {
+            while (true) {
+                val now = LocalTime.now()
+                currentMinuteOfDay = now.hour * 60 + now.minute
+                delay(30_000L)
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -136,8 +155,8 @@ fun BatteryCalculatorSheet(
                     label = { Text(stringResource(R.string.calc_tab_lifespan)) }
                 )
                 FilterChip(
-                    selected = activeTab == TAB_SMART_PLAN,
-                    onClick = { activeTab = TAB_SMART_PLAN },
+                    selected = activeTab == CALCULATOR_TAB_SMART_PLAN,
+                    onClick = { activeTab = CALCULATOR_TAB_SMART_PLAN },
                     label = { Text(stringResource(R.string.calc_tab_smart_plan)) }
                 )
             }
@@ -429,12 +448,16 @@ fun BatteryCalculatorSheet(
                         ) {
                             KeyValueRow(
                                 label = stringResource(R.string.lifespan_years_to_80),
-                                value = String.format(Locale.getDefault(), "%.1f yr", sim.yearsTo80Health),
+                                value = stringResource(R.string.lifespan_years_val, sim.yearsTo80Health),
                                 valueColor = semantic.charging
                             )
                             KeyValueRow(
                                 label = stringResource(R.string.lifespan_vs_full),
-                                value = String.format(Locale.getDefault(), "%.2f× (vs %.1f yr)", sim.lifespanMultiplierVsFull, sim.baselineYearsFull0To100),
+                                value = stringResource(
+                                    R.string.lifespan_vs_full_val,
+                                    sim.lifespanMultiplierVsFull,
+                                    sim.baselineYearsFull0To100
+                                ),
                                 valueColor = if (sim.lifespanMultiplierVsFull >= 1.4) semantic.charging else semantic.full
                             )
                             KeyValueRow(
@@ -470,9 +493,8 @@ fun BatteryCalculatorSheet(
                     }
                 }
 
-                TAB_SMART_PLAN -> {
-                    val nowTime = LocalTime.now()
-                    val nowMin = nowTime.hour * 60 + nowTime.minute
+                CALCULATOR_TAB_SMART_PLAN -> {
+                    val nowMin = currentMinuteOfDay
                     val wakeMin = wakeHour * 60
                     val safePlanTarget = planTargetPct.coerceAtLeast((currentLevelPercent + 1).coerceAtMost(100))
                     val plan = remember(currentLevelPercent, safePlanTarget, nowMin, wakeMin, chargerWatts, designCapacityMah) {
@@ -555,12 +577,20 @@ fun BatteryCalculatorSheet(
                             )
                             KeyValueRow(
                                 label = stringResource(R.string.smart_plan_soak_saved),
-                                value = FormatUtils.formatEtaMinutes(plan.soakAvoidedMinutes),
+                                value = if (plan.soakAvoidedMinutes <= 0L) {
+                                    FormatUtils.formatDurationMs(0L)
+                                } else {
+                                    FormatUtils.formatEtaMinutes(plan.soakAvoidedMinutes)
+                                },
                                 valueColor = semantic.full
                             )
                             KeyValueRow(
                                 label = stringResource(R.string.smart_plan_cool_charger),
-                                value = stringResource(R.string.smart_plan_cool_charger_val, plan.recommendedCoolChargerWatts)
+                                value = stringResource(
+                                    R.string.smart_plan_cool_charger_val,
+                                    plan.recommendedCoolChargerWatts,
+                                    FormatUtils.formatTempThreshold(32, temperatureUnit)
+                                )
                             )
                         }
                     }
