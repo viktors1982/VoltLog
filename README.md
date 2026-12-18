@@ -4,7 +4,7 @@
 
 [English](#english) · [Latviešu](#latviešu) · [Privacy Policy](PRIVACY.md) · [Google Play Release Guide](docs/GOOGLE_PLAY_RELEASE.md) · [Play Store Listing Copy](docs/PLAY_STORE_LISTING.md)
 
-> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v3 with schema export & `1→2→3` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
+> Native Android application built with **Kotlin**, **Jetpack Compose (Material 3 + OLED Pure Black)**, **Jetpack Glance**, **Room SQLite (v4 with schema export & `1→2→3→4` migrations)**, **DataStore**, and **WorkManager**. Built for **Google Pixel 10 Pro XL** (Android 16/17, `compileSdk / targetSdk 36`) and compatible with any **Android 8.0+ (API 26+)** device including Dual-Cell (`×2`) OEMs. 100% offline with zero `INTERNET` permission, zero ads, English default UI, full Latvian localization, and a 3-step onboarding flow.
 
 ---
 
@@ -58,7 +58,7 @@
 | Widgets & Surfaces | Android 16 `Notification.ProgressStyle` Live Updates, Floating WindowManager HUD, Jetpack Glance 1.1, `TileService`, `IconCompat` |
 | Persistence | Room 2.7 (SQLite v4, `exportSchema = true`, `MIGRATION_1_2` → `2_3` → `3_4`) + Jetpack DataStore Preferences |
 | Background | `LifecycleService` (`specialUse` FGS), `WorkManager` periodic retention/fallback, 0-WakeLock idle |
-| CI & Testing | GitHub Actions (`android-ci.yml` on Node 24 actions + Gradle Wrapper), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3→v4` migration verification |
+| CI & Testing | GitHub Actions (`android-ci.yml` using pre-installed `ubuntu-latest` Android SDK + Node 24 actions + Gradle Wrapper), JUnit 4, Kotlin Coroutines Test, real SQLite `v1→v2→v3→v4` migration verification |
 | Compatibility | `minSdk 26` (Android 8.0) → `compileSdk / targetSdk 36` (Android 16/17 native) |
 
 ### Building & Testing
@@ -68,7 +68,7 @@
    ```bash
    git clone https://github.com/viktors1982/VoltLog.git
    ```
-2. Open the `VoltLog` folder in **Android Studio** (Ladybug 2024.2+ with JDK 17 & Android SDK 35).
+2. Open the `VoltLog` folder in **Android Studio** (Meerkat 2024.3.1+ with JDK 17 & Android SDK 36 / Build-Tools 35.0.0).
 3. Connect your Android device via USB Debugging and press **Run ▶**, or build via `Build → Build Bundle(s) / APK(s)`.
 
 #### Command Line (CLI) / GitHub Actions
@@ -83,7 +83,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Latviešu
 
-**VoltLog** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v3), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu, °C/°F mērvienībām un valodas pārslēgu sadaļā *Iestatījumi*.
+**VoltLog** ir 100% bezsaistes, privātumu cienoša natīva Android baterijas telemetrijas aplikācija (Kotlin + Jetpack Compose Material 3 + Jetpack Glance + Room SQLite v4), īpaši pielāgota **Google Pixel 10 Pro XL** (Android 15/16/17) un saderīga ar jebkuru Android 8.0+ ierīci. Noklusējuma valoda ir **angļu**, ar pilnu **latviešu** tulkojumu, °C/°F mērvienībām un valodas pārslēgu sadaļā *Iestatījumi*.
 
 ### Galvenās iespējas
 
