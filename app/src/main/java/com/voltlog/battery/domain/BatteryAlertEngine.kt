@@ -91,7 +91,10 @@ class BatteryAlertEngine(
 
     private var unstableChargerTriggered = false
     private val recentCcCurrents = ArrayDeque<Double>()
-    private var usbSecurityTriggered = false
+    private var lastUnstablePlugType: PlugType? = null
+    private var lastUnstableScreenOn: Boolean? = null
+    private var lastUnstableElapsedMs: Long? = null
+    private var usbSecurityTriggeredLevel = 0 // 0=none, 1=caution, 2=active host/HID
     private var deepDischargeTriggered = false
 
     private val lastFiredElapsedMs = mutableMapOf<BatteryAlertType, Long>()
@@ -149,13 +152,18 @@ class BatteryAlertEngine(
                 alerts
             } else {
                 alerts.filter { event ->
-                    thresholds.quietHoursBypassCriticalTemp &&
-                        (event.type == BatteryAlertType.HIGH_TEMPERATURE ||
-                            event.type == BatteryAlertType.COLD_CHARGING ||
-                            event.type == BatteryAlertType.LITHIUM_PLATING_RISK ||
-                            event.type == BatteryAlertType.RAPID_HEATING ||
-                            event.type == BatteryAlertType.UNSTABLE_CHARGER_SAFETY ||
-                            event.type == BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD)
+                    val isActiveUsbIntrusion =
+                        event.type == BatteryAlertType.USB_DATA_PORT_SECURITY &&
+                            (event.thresholdValue ?: 1) >= 2
+                    isActiveUsbIntrusion || (
+                        thresholds.quietHoursBypassCriticalTemp &&
+                            (event.type == BatteryAlertType.HIGH_TEMPERATURE ||
+                                event.type == BatteryAlertType.COLD_CHARGING ||
+                                event.type == BatteryAlertType.LITHIUM_PLATING_RISK ||
+                                event.type == BatteryAlertType.RAPID_HEATING ||
+                                event.type == BatteryAlertType.UNSTABLE_CHARGER_SAFETY ||
+                                event.type == BatteryAlertType.DEEP_DISCHARGE_VOLTAGE_GUARD)
+                        )
                 }
             }
         }
@@ -184,7 +192,10 @@ class BatteryAlertEngine(
         recentTempWindow.clear()
         unstableChargerTriggered = false
         recentCcCurrents.clear()
-        usbSecurityTriggered = false
+        lastUnstablePlugType = null
+        lastUnstableScreenOn = null
+        lastUnstableElapsedMs = null
+        usbSecurityTriggeredLevel = 0
         deepDischargeTriggered = false
         lastFiredElapsedMs.clear()
     }
@@ -589,28 +600,50 @@ class BatteryAlertEngine(
         if (!thresholds.unstableChargerAlertEnabled) {
             unstableChargerTriggered = false
             recentCcCurrents.clear()
+            lastUnstablePlugType = null
+            lastUnstableScreenOn = null
+            lastUnstableElapsedMs = null
             return
         }
         val isCharging = reading.plugType != PlugType.NONE && reading.mode == SessionMode.CHARGING
         if (!isCharging) {
             unstableChargerTriggered = false
             recentCcCurrents.clear()
+            lastUnstablePlugType = null
+            lastUnstableScreenOn = null
+            lastUnstableElapsedMs = null
             return
         }
+
+        // Clear ripple buffer across plug changes, screen state switches, or >60s gaps
+        // so normal power transitions don't look like charger oscillation.
+        val prevElapsed = lastUnstableElapsedMs
+        if (lastUnstablePlugType != reading.plugType ||
+            lastUnstableScreenOn != reading.isScreenOn ||
+            (prevElapsed != null && (clockMs < prevElapsed || clockMs - prevElapsed > 60_000L))
+        ) {
+            recentCcCurrents.clear()
+        }
+        lastUnstablePlugType = reading.plugType
+        lastUnstableScreenOn = reading.isScreenOn
+        lastUnstableElapsedMs = clockMs
 
         val isOverVoltage = reading.voltageMv >= ChargerSafetyAnalyzer.OVER_VOLTAGE_MV ||
             reading.health == com.voltlog.battery.data.model.BatteryHealthState.OVER_VOLTAGE
 
         var ripplePct = 0.0
+        var isOscillating = false
         val ma = reading.currentNowMa?.takeIf { it.isFinite() && it >= 300.0 }
         if (ma != null && reading.levelPercent <= 78 && reading.temperatureC < 39.0) {
             recentCcCurrents.addLast(ma)
             while (recentCcCurrents.size > 6) recentCcCurrents.removeFirst()
-            ripplePct = ChargerSafetyAnalyzer.computeCurrentRippleCvPercent(recentCcCurrents.toList()) ?: 0.0
+            val windowList = recentCcCurrents.toList()
+            isOscillating = ChargerSafetyAnalyzer.hasOscillatoryRipple(windowList)
+            ripplePct = ChargerSafetyAnalyzer.computeCurrentRippleCvPercent(windowList) ?: 0.0
         }
 
-        val isSevereRipple = recentCcCurrents.size >= 5 && ripplePct >= UNSTABLE_CHARGER_RIPPLE_PCT
-        if (!isOverVoltage && ripplePct < 20.0) {
+        val isSevereRipple = recentCcCurrents.size >= 5 && isOscillating && ripplePct >= UNSTABLE_CHARGER_RIPPLE_PCT
+        if (!isOverVoltage && (!isOscillating || ripplePct < 20.0)) {
             unstableChargerTriggered = false
         }
 
@@ -637,22 +670,31 @@ class BatteryAlertEngine(
         out: MutableList<BatteryAlertEvent>
     ) {
         if (!thresholds.usbSecurityAlertEnabled) {
-            usbSecurityTriggered = false
+            usbSecurityTriggeredLevel = 0
             return
         }
         val status = UsbSecurityGuard.evaluateLive(reading)
         if (status.level == UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY) {
-            usbSecurityTriggered = false
+            usbSecurityTriggeredLevel = 0
             return
         }
-        if (!usbSecurityTriggered && isCooldownElapsed(BatteryAlertType.USB_DATA_PORT_SECURITY, clockMs)) {
-            usbSecurityTriggered = true
+        val currentLevel = if (status.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT) 2 else 1
+        // Escalation from passive USB data-port caution (1) to an active USB Host / BadUSB HID
+        // intrusion (2) must fire immediately without being suppressed by the level-1 latch/cooldown.
+        val shouldFire = when {
+            currentLevel >= 2 && usbSecurityTriggeredLevel < 2 -> true
+            currentLevel == 1 && usbSecurityTriggeredLevel == 0 &&
+                isCooldownElapsed(BatteryAlertType.USB_DATA_PORT_SECURITY, clockMs) -> true
+            else -> false
+        }
+        if (shouldFire) {
+            usbSecurityTriggeredLevel = currentLevel
             lastFiredElapsedMs[BatteryAlertType.USB_DATA_PORT_SECURITY] = clockMs
             out.add(
                 BatteryAlertEvent(
                     type = BatteryAlertType.USB_DATA_PORT_SECURITY,
                     reading = reading,
-                    thresholdValue = if (status.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT) 2 else 1
+                    thresholdValue = currentLevel
                 )
             )
         }

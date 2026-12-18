@@ -277,13 +277,16 @@ private fun RecommendationRow(
                 pluralStringResource(R.plurals.opt_rec_fuel_gauge_desc, jumps, jumps)
         }
 
-        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER ->
-            stringResource(R.string.opt_rec_unstable_charger_title) to
-                stringResource(
-                    R.string.opt_rec_unstable_charger_desc,
-                    rec.primaryMetric ?: 0.0,
-                    (rec.secondaryMetric ?: 0.0).roundToInt()
-                )
+        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER -> {
+            val ripple = rec.primaryMetric ?: 0.0
+            val loops = (rec.secondaryMetric ?: 0.0).roundToInt()
+            val desc = if (ripple >= 1.0 || loops > 0) {
+                stringResource(R.string.opt_rec_unstable_charger_desc, ripple, loops)
+            } else {
+                stringResource(R.string.opt_rec_unstable_charger_voltage_desc)
+            }
+            stringResource(R.string.opt_rec_unstable_charger_title) to desc
+        }
 
         OptimizationRecommendationType.AVOID_DEEP_VOLTAGE_DISCHARGE ->
             stringResource(R.string.opt_rec_copper_title) to
@@ -293,9 +296,16 @@ private fun RecommendationRow(
             stringResource(R.string.opt_rec_micro_short_title) to
                 stringResource(R.string.opt_rec_micro_short_desc, rec.primaryMetric ?: 1.8)
 
-        OptimizationRecommendationType.CHECK_THERMAL_TRAP ->
-            stringResource(R.string.opt_rec_thermal_trap_title) to
-                stringResource(R.string.opt_rec_thermal_trap_desc, (rec.primaryMetric ?: 0.0).roundToInt())
+        OptimizationRecommendationType.CHECK_THERMAL_TRAP -> {
+            val trapMin = (rec.primaryMetric ?: 0.0).roundToInt()
+            val desc = if (trapMin > 0) {
+                stringResource(R.string.opt_rec_thermal_trap_desc, trapMin)
+            } else {
+                val slopeStr = FormatUtils.formatTempSlopePerMin(-(rec.secondaryMetric ?: 0.15), temperatureUnit)
+                stringResource(R.string.opt_rec_thermal_slow_cooling_desc, slopeStr)
+            }
+            stringResource(R.string.opt_rec_thermal_trap_title) to desc
+        }
 
         OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
             stringResource(R.string.opt_rec_excellent_title) to

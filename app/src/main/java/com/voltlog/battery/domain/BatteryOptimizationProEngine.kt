@@ -143,8 +143,8 @@ object SmartChargeTargetAdvisor {
             tempC != null && tempC >= 38.0
 
         // Estimate minutes needed to cool to ~33 °C assuming ~0.6 °C/min passive cooling
-        val coolingMins = if (isChargingHot && tempC != null) {
-            (((tempC - 33.0) / 0.6).roundToInt()).coerceIn(5, 20)
+        val coolingMins = if (isChargingHot) {
+            (((tempC!! - 33.0) / 0.6).roundToInt()).coerceIn(5, 20)
         } else {
             0
         }

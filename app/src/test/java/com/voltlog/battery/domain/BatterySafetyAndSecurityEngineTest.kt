@@ -283,6 +283,186 @@ class BatterySafetyAndSecurityEngineTest {
         assertEquals(50, PrivacySecurityAuditor.computeSecurityScore(false, true, true))
     }
 
+    @Test
+    fun chargerSafetyAnalyzer_doesNotFalseAlarmOnMultipleChargersOrUsbPdSoftStartRamp() {
+        val baseTs = 1_750_000_000_000L
+        // Session 1: smooth 30W USB-PD brick (~4200 mA)
+        val fastSessionSamples = (0..6).map { i ->
+            sample(
+                id = (i + 1).toLong(),
+                ts = baseTs + i * 10_000L,
+                mode = SessionMode.CHARGING,
+                plug = PlugType.AC,
+                level = 30 + i,
+                currentMa = 4200.0 + (i % 2) * 20.0,
+                voltageMv = 4_200,
+                tempTenths = 330
+            ).copy(sessionId = 10L)
+        }
+        // Session 2: smooth 10W wireless pad (~800 mA) next day
+        val wirelessSessionSamples = (0..6).map { i ->
+            sample(
+                id = (100 + i).toLong(),
+                ts = baseTs + 86_400_000L + i * 10_000L,
+                mode = SessionMode.CHARGING,
+                plug = PlugType.WIRELESS,
+                level = 40 + i,
+                currentMa = 800.0 + (i % 2) * 10.0,
+                voltageMv = 4_150,
+                tempTenths = 350
+            ).copy(sessionId = 20L)
+        }
+        val multiChargerReport = ChargerSafetyAnalyzer.analyze(
+            samples = fastSessionSamples + wirelessSessionSamples,
+            sessions = emptyList()
+        )
+        assertEquals(ChargerSafetyGrade.A, multiChargerReport.grade)
+        assertEquals(100, multiChargerReport.safetyScore)
+        assertTrue((multiChargerReport.ccCurrentRipplePercent ?: 100.0) < 5.0)
+
+        // Monotonic USB-PD PPS soft-start ramp (500 -> 4500 mA) must NOT trigger live instability or alert
+        val rampReadings = listOf(500.0, 1200.0, 2200.0, 3400.0, 4500.0, 4520.0).mapIndexed { i, ma ->
+            liveReading(plug = PlugType.AC, mode = SessionMode.CHARGING, elapsed = (i + 1) * 5_000L)
+                .copy(levelPercent = 40, currentNowMa = ma, temperatureTenthsC = 300)
+        }
+        assertFalse(
+            "Monotonic USB-PD ramp must not be flagged as unstable charger",
+            ChargerSafetyAnalyzer.isLiveBufferUnstable(rampReadings)
+        )
+
+        val engine = BatteryAlertEngine(alertCooldownMs = 60_000L)
+        val thresholds = AlertThresholds(
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            unstableChargerAlertEnabled = true
+        )
+        val rampAlerts = rampReadings.flatMap { engine.evaluate(it, thresholds, localHourOfDay = 12) }
+        assertTrue("Monotonic USB-PD ramp must not fire UNSTABLE_CHARGER_SAFETY", rampAlerts.isEmpty())
+    }
+
+    @Test
+    fun usbSecurityAndAlertEngine_detectsAcRoleSwapAndEscalatesThroughQuietHours() {
+        // USB-C PD AC port performing DR_SWAP / AOAP HID injection must trigger ACTIVE_HOST_OR_HID_ALERT
+        val acAttack = liveReading(plug = PlugType.AC, mode = SessionMode.CHARGING)
+            .copy(usbConnectedHostOrDeviceCount = 1, externalHidInputCount = 1)
+        assertEquals(UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT, UsbSecurityGuard.evaluateLive(acAttack).level)
+
+        // Level 1 USB caution followed 2 seconds later by Level 2 active HID attack during Quiet Hours (02:00)
+        val engine = BatteryAlertEngine(alertCooldownMs = 300_000L)
+        val thresholds = AlertThresholds(
+            coldChargeWarningEnabled = false,
+            thermalThrottleAlertEnabled = false,
+            usbSecurityAlertEnabled = true,
+            quietHoursEnabled = true,
+            quietHoursStartHour = 23,
+            quietHoursEndHour = 7
+        )
+        val usbLevel1 = liveReading(plug = PlugType.USB, mode = SessionMode.CHARGING, elapsed = 10_000L)
+        val dispatch1 = engine.evaluateWithQuietSplit(usbLevel1, thresholds, localHourOfDay = 2)
+        // Passive USB caution is silenced during Quiet Hours
+        assertTrue(dispatch1.notifiableAlerts.isEmpty())
+        assertEquals(1, dispatch1.allTriggeredAlerts.single().thresholdValue)
+
+        // 2 seconds later, kiosk initiates BadUSB HID attack -> MUST immediately escalate & bypass Quiet Hours!
+        val usbLevel2 = usbLevel1.copy(elapsedRealtimeMs = 12_000L, externalHidInputCount = 1)
+        val dispatch2 = engine.evaluateWithQuietSplit(usbLevel2, thresholds, localHourOfDay = 2)
+        assertEquals(listOf(BatteryAlertType.USB_DATA_PORT_SECURITY), dispatch2.notifiableAlerts.map { it.type })
+        assertEquals(2, dispatch2.notifiableAlerts.single().thresholdValue)
+    }
+
+    @Test
+    fun thermalTrapAnalyzer_handlesMissingPowerSensorsNoCoolingEpisodesAndStagnantInsulation() {
+        val baseTs = 1_750_000_000_000L
+        // 1. Missing current/power sensors while hot must NOT false-positive as EXTERNAL_HEAT_TRAP
+        val unknownPowerHot = (0..8).map { i ->
+            sample(
+                id = (i + 1).toLong(),
+                ts = baseTs + i * 60_000L,
+                mode = SessionMode.DISCHARGING_ACTIVE,
+                plug = PlugType.NONE,
+                level = 60 - i,
+                currentMa = -1000.0,
+                voltageMv = 3_950,
+                tempTenths = 410
+            ).copy(currentNowMa = null, currentAvgMa = null, powerMw = null)
+        }
+        val unknownReport = ThermalTrapAnalyzer.analyze(unknownPowerHot)
+        assertEquals(ThermalDissipationStatus.INSUFFICIENT_DATA, unknownReport.status)
+        assertEquals(0, unknownReport.externalHeatTrapMinutes)
+
+        // 2. High-load hot samples with zero low-load cooling episodes must NOT falsely claim GOOD_COOLING
+        val highLoadOnly = (0..5).map { i ->
+            sample(
+                id = (50 + i).toLong(),
+                ts = baseTs + i * 60_000L,
+                mode = SessionMode.CHARGING,
+                plug = PlugType.AC,
+                level = 40 + i,
+                currentMa = 3500.0,
+                powerMw = 14_700.0,
+                voltageMv = 4_200,
+                tempTenths = 405
+            )
+        }
+        assertEquals(ThermalDissipationStatus.INSUFFICIENT_DATA, ThermalTrapAnalyzer.analyze(highLoadOnly).status)
+
+        // 3. Insulated slow/stagnant cooling at 38.5C -> 38.4C over 6 min (<0.3C drop) -> INSULATED_SLOW_COOLING
+        val insulatedSamples = (0..6).map { i ->
+            sample(
+                id = (100 + i).toLong(),
+                ts = baseTs + i * 60_000L,
+                mode = SessionMode.IDLE_SCREEN_OFF,
+                plug = PlugType.NONE,
+                level = 65,
+                currentMa = -120.0,
+                powerMw = -480.0,
+                voltageMv = 4_000,
+                tempTenths = if (i < 5) 385 else 384
+            )
+        }
+        val insulatedReport = ThermalTrapAnalyzer.analyze(insulatedSamples)
+        assertEquals(ThermalDissipationStatus.INSULATED_SLOW_COOLING, insulatedReport.status)
+        assertEquals(1, insulatedReport.coolingEpisodeCount)
+    }
+
+    @Test
+    fun safetyShield_countsAll8ChecksAccuratelyAndReportHasNoDoublePercent() {
+        val shield = BatterySafetyShieldAnalyzer.evaluate(
+            liveReading = liveReading(plug = PlugType.AC, mode = SessionMode.CHARGING)
+                .copy(usbConnectedHostOrDeviceCount = 1),
+            usbAudit = UsbSecurityAuditReport(
+                liveStatus = UsbPortSecurityStatus(UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT, PlugType.AC, 1, 0),
+                usbChargingSessionCount = 0,
+                safeAcOrWirelessSessionCount = 1,
+                usbChargingPercent = 0.0
+            ),
+            thermalTrap = ThermalTrapReport(
+                status = ThermalDissipationStatus.EXTERNAL_HEAT_TRAP,
+                avgJouleHeatingMwAtPeak = 40.0,
+                externalHeatTrapMinutes = 8,
+                avgCoolingRateCPerMin = 0.1,
+                coolingEpisodeCount = 1,
+                hotSampleCount = 10
+            ),
+            swelling = SwellingAssessment(SwellingRiskLevel.HIGH_INSPECT, 3, 0, false)
+        )
+        assertEquals(8, shield.totalChecksCount)
+        assertEquals(3, shield.activeFlags.size)
+        assertEquals(5, shield.passedChecksCount)
+
+        val md = BatteryDiagnosticReportGenerator.generateMarkdown(
+            DiagnosticReportInput(
+                deviceName = "Pixel",
+                androidVersion = "Android 17",
+                appVersion = "v4.0.0",
+                designCapacityMah = 5200,
+                copperGuard = CopperDissolutionReport(CopperDissolutionRisk.LOW, 3450, 4, 0, 1, 0, 10)
+            )
+        )
+        assertTrue(md.contains("<=10% Sessions: 1"))
+        assertFalse("Markdown must not contain literal double-percent %%", md.contains("%%"))
+    }
+
     private fun idleSession(
         id: Long,
         durationHours: Double,

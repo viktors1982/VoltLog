@@ -180,11 +180,7 @@ class BatteryHardwareReader(
             null
         }
 
-        val usbSecurity = if (plugType == PlugType.USB || plugType == PlugType.DOCK) {
-            usbSecurityMonitor?.readSnapshot() ?: UsbHardwareSecuritySnapshot()
-        } else {
-            UsbHardwareSecuritySnapshot()
-        }
+        val usbSecurity = usbSecurityMonitor?.readSnapshot(plugType) ?: UsbHardwareSecuritySnapshot()
 
         return LiveBatteryReading(
             timestampMs = nowWallMs,

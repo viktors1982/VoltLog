@@ -455,7 +455,8 @@ fun DashboardScreen(
                 activeCalculatorInitialTab = null
             },
             temperatureUnit = state.settings.temperatureUnit,
-            initialTab = activeCalculatorInitialTab
+            initialTab = activeCalculatorInitialTab,
+            observedActiveDrainPctPerHour = state.sinceLastCharge?.avgScreenOnDrainPctPerHour
         )
     }
 }

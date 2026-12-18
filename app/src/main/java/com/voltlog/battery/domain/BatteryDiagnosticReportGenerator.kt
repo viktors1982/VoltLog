@@ -239,12 +239,17 @@ object BatteryDiagnosticReportGenerator {
         }
 
         val hasSafetyOrScience = input.safetyShield != null ||
+            input.microShort?.takeIf { it.risk != MicroShortRisk.INSUFFICIENT_DATA } != null ||
+            input.chargerSafety?.takeIf { it.evaluatedSamples > 0 } != null ||
+            input.usbSecurity != null ||
+            input.copperGuard?.takeIf { it.sampleCount > 0 } != null ||
+            input.thermalTrap?.takeIf { it.status != ThermalDissipationStatus.INSUFFICIENT_DATA } != null ||
             input.tempCompResistance?.compensated25CMilliohms != null ||
-            input.dvDqReport?.primaryPeakDvDq != null ||
-            input.hysteresisReport?.meanHysteresisMv != null ||
+            input.dvDqReport?.takeIf { it.degradationMode != DegradationMode.INSUFFICIENT_DATA } != null ||
+            input.hysteresisReport?.takeIf { it.health != PolarizationHealth.INSUFFICIENT_DATA } != null ||
             input.coldShutdown != null ||
-            input.weeklyTrend?.verdict != null ||
-            input.chargingEfficiency != null
+            input.weeklyTrend?.takeIf { it.verdict != WeeklyTrendVerdict.INSUFFICIENT_DATA } != null ||
+            input.chargingEfficiency?.takeIf { it.sessionCount > 0 } != null
 
         if (hasSafetyOrScience) {
             appendLine()
@@ -271,7 +276,7 @@ object BatteryDiagnosticReportGenerator {
                 appendLine("- **USB Port Security:** Live=${usb.liveStatus.level.name} | USB Sessions: ${usb.usbChargingSessionCount} vs Safe AC/Wireless: ${usb.safeAcOrWirelessSessionCount}")
             }
             input.copperGuard?.takeIf { it.sampleCount > 0 }?.let { cg ->
-                appendLine("- **Copper Dissolution Guard:** ${cg.risk.name} | Lowest: ${cg.lowestVoltageMv ?: 0} mV | <3.50V: ${cg.below3500MvMinutes} min | <=10%% Sessions: ${cg.deepBelow10PctSessions}")
+                appendLine("- **Copper Dissolution Guard:** ${cg.risk.name} | Lowest: ${cg.lowestVoltageMv ?: 0} mV | <3.50V: ${cg.below3500MvMinutes} min | <=10% Sessions: ${cg.deepBelow10PctSessions}")
             }
             input.thermalTrap?.takeIf { it.status != ThermalDissipationStatus.INSUFFICIENT_DATA }?.let { tt ->
                 val coolStr = tt.avgCoolingRateCPerMin?.let { String.format(Locale.US, "%.2f C/min", it) } ?: "N/A"
@@ -369,14 +374,27 @@ object BatteryDiagnosticReportGenerator {
             String.format(Locale.US, "Use Battery Saver when needed (saves %.0f%%, ~+%.0f min SoT)", rec.primaryMetric ?: 15.0, rec.secondaryMetric ?: 35.0)
         OptimizationRecommendationType.FUEL_GAUGE_CALIBRATION_CHECK ->
             "Recalibrate battery fuel gauge (${(rec.primaryMetric ?: 3.0).toInt()} sudden % jumps detected)"
-        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER ->
-            String.format(Locale.US, "Inspect or replace unstable charger/USB-C cable (%.0f%% ripple, %d disconnect loops)", rec.primaryMetric ?: 0.0, (rec.secondaryMetric ?: 0.0).toInt())
+        OptimizationRecommendationType.FIX_UNSTABLE_CHARGER -> {
+            val ripple = rec.primaryMetric ?: 0.0
+            val loops = (rec.secondaryMetric ?: 0.0).toInt()
+            if (ripple >= 1.0 || loops > 0) {
+                String.format(Locale.US, "Inspect or replace unstable charger/USB-C cable (%.0f%% ripple, %d disconnect loops)", ripple, loops)
+            } else {
+                "Inspect or replace unstable charger/USB-C cable (over-voltage or brownout events detected)"
+            }
+        }
         OptimizationRecommendationType.AVOID_DEEP_VOLTAGE_DISCHARGE ->
             String.format(Locale.US, "Avoid deep discharges below 10%% / 3.40 V (lowest %.0f mV) to prevent copper dissolution", rec.primaryMetric ?: 3400.0)
         OptimizationRecommendationType.CHECK_SELF_DISCHARGE_SAFETY ->
             String.format(Locale.US, "Inspect battery for abnormal idle self-discharge (%.2f%%/h during deep sleep)", rec.primaryMetric ?: 1.8)
-        OptimizationRecommendationType.CHECK_THERMAL_TRAP ->
-            String.format(Locale.US, "Avoid charging under pillows/blankets or thick insulated cases (%d min external heat trap)", (rec.primaryMetric ?: 0.0).toInt())
+        OptimizationRecommendationType.CHECK_THERMAL_TRAP -> {
+            val trapMin = (rec.primaryMetric ?: 0.0).toInt()
+            if (trapMin > 0) {
+                String.format(Locale.US, "Avoid charging under pillows/blankets or thick insulated cases (%d min external heat trap)", trapMin)
+            } else {
+                String.format(Locale.US, "Slow post-load battery cooling (%.2f C/min) — remove thick case or ventilate when charging", rec.secondaryMetric ?: 0.15)
+            }
+        }
         OptimizationRecommendationType.EXCELLENT_CARE_HABITS ->
             "Top-tier battery care habits — thermal, charging, and standby telemetry are healthy"
     }

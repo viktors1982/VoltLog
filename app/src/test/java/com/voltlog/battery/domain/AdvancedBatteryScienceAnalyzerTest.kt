@@ -226,6 +226,71 @@ class AdvancedBatteryScienceAnalyzerTest {
         assertTrue(anomalyReport.anomalies.any { it.sessionId == 999L && it.kind == SessionAnomalyKind.THERMAL_SPIKE_SESSION })
     }
 
+    @Test
+    fun differentialVoltageAnalyzer_fallsBackToFastChargingRatesForModernPdPhones() {
+        val baseTs = 1_750_000_000_000L
+        // 5000 mAh battery fast-charging at 4750 mA (0.95C USB-PD PPS)
+        val fastPdSamples = (0..14).map { i ->
+            val soc = 20 + i * 4
+            val uah = 1_000_000L + i * 200_000L
+            val volt = 4_150 + i * 28 + if (i in 6..8) 35 else 0
+            sample(
+                id = (i + 1).toLong(),
+                ts = baseTs + i * 20_000L,
+                mode = SessionMode.CHARGING,
+                plug = PlugType.AC,
+                level = soc,
+                currentMa = 4_750.0,
+                voltageMv = volt
+            ).copy(chargeCounterUah = uah)
+        }
+        val report = DifferentialVoltageAnalyzer.analyze(
+            samples = fastPdSamples,
+            designCapacityMah = 5000,
+            internalResistanceMilliohms = 90.0
+        )
+        assertTrue("Expected fast-charge DVA fallback curve", report.points.size >= 4)
+        assertNotNull(report.primaryPeakSocPercent)
+        assertEquals(DegradationMode.HEALTHY_BALANCED, report.degradationMode)
+    }
+
+    @Test
+    fun coldShutdownAndPeukert_subtractsChargingIrInflationForTrueOcvMargin() {
+        // Low SoC (12%) at 5 C while charging at +2.5 A: V_term = 3950 mV is inflated by +I*R above OCV (~3500 mV)
+        val coldChargingLow = LiveBatteryReading(
+            timestampMs = 1_750_000_000_000L,
+            elapsedRealtimeMs = 10_000L,
+            uptimeMs = 10_000L,
+            levelPercent = 12,
+            currentNowMa = 2_500.0,
+            currentAvgMa = 2_500.0,
+            powerMw = 9_875.0,
+            voltageMv = 3_950,
+            temperatureTenthsC = 50, // 5.0 C
+            chargeCounterUah = 600_000L,
+            plugType = PlugType.AC,
+            chargeStatus = BatteryChargeStatus.CHARGING,
+            health = BatteryHealthState.GOOD,
+            technology = "Li-ion",
+            isScreenOn = true,
+            isPowerSaveMode = false,
+            cycleCount = 300,
+            mode = SessionMode.CHARGING,
+            rawCurrentNow = 2_500_000,
+            rawCurrentAvg = 2_500_000,
+            detectedPolarity = DetectedPolarity.STANDARD
+        )
+        val report = ColdShutdownAndPeukertAnalyzer.analyze(
+            liveReading = coldChargingLow,
+            designCapacityMah = 5000,
+            r25Milliohms = 120.0
+        )!!
+        // At 5C with R_25=120mOhm, R(5C) ~= 222mOhm -> OCV ~= 3950 - 555 = 3395 mV,
+        // so 2.5A burst predicts severe shutdown risk (NOT falsely inflated +95 mV SAFE/CAUTION)!
+        assertEquals(ShutdownRiskLevel.HIGH_SHUTDOWN_RISK, report.liveShutdownRisk)
+        assertTrue("Expected negative or near-zero margin after stripping charging IR", report.shutdownMarginMv < 0)
+    }
+
     private fun sample(
         id: Long,
         ts: Long,

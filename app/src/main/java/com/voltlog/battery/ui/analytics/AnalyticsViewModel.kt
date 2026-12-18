@@ -16,6 +16,7 @@ import com.voltlog.battery.data.local.BatterySessionEntity
 import com.voltlog.battery.data.model.AnalyticsCategory
 import com.voltlog.battery.data.model.AnalyticsRange
 import com.voltlog.battery.data.model.EnergyCurrency
+import com.voltlog.battery.data.model.LiveBatteryReading
 import com.voltlog.battery.data.model.TemperatureUnit
 import com.voltlog.battery.data.prefs.SettingsRepository
 import com.voltlog.battery.data.repository.BatteryRepository
@@ -216,8 +217,15 @@ private data class SampleLabBundle(
     val thermalTrap: ThermalTrapReport? = null,
     val dvDqReport: DifferentialVoltageReport? = null,
     val tempCompResistance: TempCompensatedResistanceReport? = null,
-    val hysteresisReport: VoltageHysteresisReport? = null,
-    val privacyAudit: PrivacySecurityAuditReport? = null
+    val hysteresisReport: VoltageHysteresisReport? = null
+)
+
+private data class LiveUiControlsBundle(
+    val category: AnalyticsCategory,
+    val showWatts: Boolean,
+    val checklist: SwellingChecklistInput,
+    val liveReading: LiveBatteryReading?,
+    val privacyAudit: PrivacySecurityAuditReport?
 )
 
 private data class GlobalHealthBundle(
@@ -253,6 +261,9 @@ class AnalyticsViewModel(
     private val showWattsInChart = MutableStateFlow(false)
     private val manualRefreshTick = MutableStateFlow(0L)
     private val swellingChecklistState = MutableStateFlow(SwellingChecklistInput())
+
+    @Volatile
+    private var cachedPrivacyAudit: Pair<Long, PrivacySecurityAuditReport>? = null
 
     private val _shareEvents = MutableSharedFlow<ReportCardShareEvent>(extraBufferCapacity = 1)
     val shareEvents: SharedFlow<ReportCardShareEvent> = _shareEvents.asSharedFlow()
@@ -433,24 +444,64 @@ class AnalyticsViewModel(
             val hardwareSoh = withContext(Dispatchers.IO) {
                 runCatching { batteryRepository.readPrivilegedBatteryInfo().stateOfHealthPercent }.getOrNull()
             }
-            val privacyAudit = runCatching { batteryRepository.runPrivacySecurityAudit() }.getOrNull()
             emit(
                 labResults.copy(
                     hasUsageAccess = usageGranted,
                     appDrainItems = items,
                     networkDrainComparison = networkComparison,
-                    hardwareSohPercent = hardwareSoh,
-                    privacyAudit = privacyAudit
+                    hardwareSohPercent = hardwareSoh
                 )
             )
         }
     }
 
+    // Run PRAGMA quick_check once on ViewModel start and throttle re-checks to >=10 min
+    // so large SQLite databases are never repeatedly full-scanned on 60s ticks or range toggles.
+    private val privacyAuditFlow = manualRefreshTick.flatMapLatest {
+        flow {
+            val now = System.currentTimeMillis()
+            val cached = cachedPrivacyAudit
+            if (cached != null && now - cached.first < PRIVACY_AUDIT_CACHE_MS) {
+                emit(cached.second)
+                return@flow
+            }
+            val fresh = runCatching { batteryRepository.runPrivacySecurityAudit() }.getOrNull()
+            if (fresh != null) {
+                cachedPrivacyAudit = now to fresh
+            }
+            emit(fresh ?: cached?.second)
+        }
+    }
+
+    // Observe safety-relevant live telemetry shifts so Safety Shield, USB Security, Cold Shutdown,
+    // and Hot-Charging Cooling Break cards react immediately without re-querying Room.
+    private val liveSafetySliceFlow = batteryRepository.liveReading
+        .distinctUntilChanged { old, new ->
+            old?.levelPercent == new?.levelPercent &&
+                old?.plugType == new?.plugType &&
+                old?.mode == new?.mode &&
+                old?.health == new?.health &&
+                (old?.temperatureTenthsC ?: 0) / 5 == (new?.temperatureTenthsC ?: 0) / 5 &&
+                (old?.voltageMv ?: 0) / 25 == (new?.voltageMv ?: 0) / 25 &&
+                old?.usbConnectedHostOrDeviceCount == new?.usbConnectedHostOrDeviceCount &&
+                old?.externalHidInputCount == new?.externalHidInputCount
+        }
+
     private val uiFilterFlow = combine(
         selectedCategory,
         showWattsInChart,
-        swellingChecklistState
-    ) { cat, watts, checklist -> Triple(cat, watts, checklist) }
+        swellingChecklistState,
+        liveSafetySliceFlow,
+        privacyAuditFlow
+    ) { cat, watts, checklist, live, privacyAudit ->
+        LiveUiControlsBundle(
+            category = cat,
+            showWatts = watts,
+            checklist = checklist,
+            liveReading = live,
+            privacyAudit = privacyAudit
+        )
+    }
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         rangeDataFlow,
@@ -458,15 +509,22 @@ class AnalyticsViewModel(
         sampleLabFlow,
         uiFilterFlow,
         prefsSliceFlow
-    ) { rangeBundle, globalBundle, labBundle, (category, showWatts, checklist), prefs ->
+    ) { rangeBundle, globalBundle, labBundle, controls, prefs ->
+        val category = controls.category
+        val showWatts = controls.showWatts
+        val checklist = controls.checklist
         val insights = BatteryInsightEngine.analyze(
             sessions = globalBundle.recentSessions7d,
             designCapacityMah = prefs.designCapacityMah,
             overnightScorecard = globalBundle.overnightScorecard,
             thermalReport = labBundle.thermalExposure
         )
-        val live = batteryRepository.liveReading.value
+        val live = controls.liveReading ?: batteryRepository.liveReading.value
         val liveBuffer = batteryRepository.liveBuffer.value
+        val liveChargerSafety = labBundle.chargerSafety?.let { cs ->
+            val liveBad = ChargerSafetyAnalyzer.isLiveBufferUnstable(liveBuffer)
+            if (liveBad != cs.isLiveUnstable) cs.copy(isLiveUnstable = liveBad) else cs
+        }
         val rulForecast = BatteryRulForecaster.forecast(
             healthReport = globalBundle.healthReport,
             hardwareCycleCount = live?.cycleCount,
@@ -493,7 +551,7 @@ class AnalyticsViewModel(
             thermalExposure = labBundle.thermalExposure,
             thermalVelocity = liveVelocity,
             microShort = globalBundle.microShort,
-            chargerSafety = labBundle.chargerSafety,
+            chargerSafety = liveChargerSafety,
             usbAudit = usbSecurity,
             copperGuard = labBundle.copperGuard,
             thermalTrap = labBundle.thermalTrap,
@@ -523,7 +581,7 @@ class AnalyticsViewModel(
             dozeReport = globalBundle.dozeReport,
             powerSaveRoi = labBundle.powerSaveRoi,
             voltageProfile = labBundle.voltageProfile,
-            chargerSafety = labBundle.chargerSafety,
+            chargerSafety = liveChargerSafety,
             copperGuard = labBundle.copperGuard,
             microShort = globalBundle.microShort,
             thermalTrap = labBundle.thermalTrap
@@ -562,13 +620,13 @@ class AnalyticsViewModel(
             optimizationPlan = optimizationPlan,
             safetyShield = safetyShield,
             microShort = globalBundle.microShort,
-            chargerSafety = labBundle.chargerSafety,
+            chargerSafety = liveChargerSafety,
             usbSecurity = usbSecurity,
             copperGuard = labBundle.copperGuard,
             thermalTrap = labBundle.thermalTrap,
             swellingAssessment = swelling,
             swellingChecklist = checklist,
-            privacyAudit = labBundle.privacyAudit,
+            privacyAudit = controls.privacyAudit,
             dvDqReport = labBundle.dvDqReport,
             tempCompResistance = labBundle.tempCompResistance,
             hysteresisReport = labBundle.hysteresisReport,
@@ -853,6 +911,7 @@ class AnalyticsViewModel(
 
     companion object {
         private const val WINDOW_REFRESH_INTERVAL_MS = 60_000L
+        private const val PRIVACY_AUDIT_CACHE_MS = 10L * 60_000L
         private const val MAX_APP_DRAIN_SAMPLES = 10_000
         private const val MAX_NETWORK_SAMPLES = 12_000
         private const val MAX_ANALYTICS_SAMPLES = 15_000

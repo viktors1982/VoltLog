@@ -1133,10 +1133,20 @@
 
     <string name="opt_rec_unstable_charger_title">Pārbaudi nestabilu lādētāju vai USB-C kabeli</string>
     <string name="opt_rec_unstable_charger_desc">Konstatēta %1$.0f%% strāvas pulsācija un %2$d atvienošanās cilpas. Izmēģini citu kabeli.</string>
+    <string name="opt_rec_unstable_charger_voltage_desc">Uzlādes laikā konstatēts pārspriegums vai sprieguma kritumi. Izmēģini citu USB-C kabeli vai lādētāju.</string>
     <string name="opt_rec_copper_title">Izvairies no zema sprieguma dziļās izlādes</string>
     <string name="opt_rec_copper_desc">Šūna sasniedza %1$d mV. Uzlāde virs 15–20%% pasargā anodu no vara šķīšanas.</string>
     <string name="opt_rec_micro_short_title">Pārbaudi neparastu pašizlādi dziļajā miegā</string>
     <string name="opt_rec_micro_short_desc">Mediānas zudums %1$.2f%%/h pie ≥85%% CPU dziļā miega. Atver Drošības vairogu pārbaudei.</string>
     <string name="opt_rec_thermal_trap_title">Izvairies no izolētiem siltuma slazdiem</string>
     <string name="opt_rec_thermal_trap_desc">Fiksētas %1$d min karstuma zemā slodzē. Lādē uz cietas, ventilētas virsmas.</string>
+    <string name="opt_rec_thermal_slow_cooling_desc">Baterija pēc slodzes atdziest lēni (%1$s). Uzlādes laikā noņem biezu maciņu vai uzlabo gaisa plūsmu.</string>
+
+    <string name="ri25_growth_trend_val">%1$s%2$.1f%% (%3$d mēr.)</string>
+    <string name="hyst_mean_gap_val">%1$d mV (%2$d SoC joslas)</string>
+    <string name="peukert_shutdown_margin_val">%1$d mV (kritums -%2$d mV)</string>
+    <string name="adaptive_cap_daily_usage_val">%1$.0f%% vid. / %2$.0f%% pīķis</string>
+    <string name="charge_eff_annual_co2_val">%1$.2f kg CO₂/gadā</string>
+    <string name="opt_sim_daily_mah_val">%1$d mAh/dienā</string>
+    <string name="opt_sim_annual_cycles_val">%1$.0f / gadā</string>
 </resources>

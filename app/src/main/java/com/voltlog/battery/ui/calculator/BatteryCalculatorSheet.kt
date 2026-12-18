@@ -71,7 +71,8 @@ fun BatteryCalculatorSheet(
     onDismiss: () -> Unit,
     liveChargeWatts: Double? = null,
     temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
-    initialTab: Int? = null
+    initialTab: Int? = null,
+    observedActiveDrainPctPerHour: Double? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val semantic = LocalVoltLogColors.current
@@ -618,6 +619,9 @@ fun BatteryCalculatorSheet(
                 }
 
                 CALCULATOR_TAB_OPTIMIZE -> {
+                    val effectiveBaselineDrain = observedActiveDrainPctPerHour
+                        ?.takeIf { it.isFinite() && it in 4.0..35.0 }
+                        ?: 12.5
                     val sim = remember(
                         opt60Hz,
                         optLowerBright,
@@ -625,7 +629,8 @@ fun BatteryCalculatorSheet(
                         optOledBlack,
                         optBatterySaver,
                         optOvernightFix,
-                        designCapacityMah
+                        designCapacityMah,
+                        effectiveBaselineDrain
                     ) {
                         PowerSavingSimulator.simulate(
                             options = PowerSavingOptions(
@@ -636,7 +641,8 @@ fun BatteryCalculatorSheet(
                                 enableBatterySaver = optBatterySaver,
                                 restrictOvernightWakelocks = optOvernightFix
                             ),
-                            designCapacityMah = designCapacityMah
+                            designCapacityMah = designCapacityMah,
+                            baselineActiveDrainPctPerHour = effectiveBaselineDrain
                         )
                     }
 
@@ -707,11 +713,11 @@ fun BatteryCalculatorSheet(
                             )
                             KeyValueRow(
                                 label = stringResource(R.string.opt_sim_daily_mah_saved),
-                                value = "${sim.dailyMahSaved} mAh/d"
+                                value = stringResource(R.string.opt_sim_daily_mah_val, sim.dailyMahSaved)
                             )
                             KeyValueRow(
                                 label = stringResource(R.string.opt_sim_annual_cycles_saved),
-                                value = String.format(Locale.getDefault(), "%.0f / yr", sim.annualWearCyclesSaved),
+                                value = stringResource(R.string.opt_sim_annual_cycles_val, sim.annualWearCyclesSaved),
                                 valueColor = semantic.charging
                             )
                         }

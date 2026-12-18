@@ -17,10 +17,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.HealthAndSafety
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
@@ -933,6 +933,8 @@ fun DifferentialVoltageCard(report: DifferentialVoltageReport) {
                     val minSoc = report.points.minOf { it.capacityPercent }.toFloat()
                     val maxSoc = report.points.maxOf { it.capacityPercent }.toFloat().coerceAtLeast(minSoc + 1f)
                     val maxY = report.points.maxOf { it.dvDqMvPer100Mah }.toFloat().coerceAtLeast(10f)
+                    val vPad = size.height * 0.10f
+                    val usableH = (size.height - vPad * 2f).coerceAtLeast(1f)
                     drawLine(
                         color = gridColor,
                         start = Offset(0f, size.height * 0.5f),
@@ -940,12 +942,19 @@ fun DifferentialVoltageCard(report: DifferentialVoltageReport) {
                         strokeWidth = 1f
                     )
                     val path = Path()
+                    var peakOffset: Offset? = null
                     report.points.forEachIndexed { i, pt ->
                         val x = ((pt.capacityPercent - minSoc) / (maxSoc - minSoc)) * size.width
-                        val y = size.height - ((pt.dvDqMvPer100Mah.toFloat() / maxY) * (size.height * 0.88f))
+                        val y = (size.height - vPad) - ((pt.dvDqMvPer100Mah.toFloat() / maxY) * usableH)
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        if (report.primaryPeakSocPercent == pt.capacityPercent) {
+                            peakOffset = Offset(x, y)
+                        }
                     }
                     drawPath(path = path, color = lineColor, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                    peakOffset?.let { center ->
+                        drawCircle(color = modeColor, radius = 5f, center = center)
+                    }
                 }
                 report.primaryPeakSocPercent?.let { soc ->
                     KeyValueRow(
@@ -1049,7 +1058,7 @@ fun TempCompensatedResistanceCard(
                     val prefix = if (delta > 0.0) "+" else ""
                     KeyValueRow(
                         label = stringResource(R.string.ri25_growth_trend),
-                        value = String.format(Locale.getDefault(), "%s%.1f%% (%d pts)", prefix, delta, report.pairCount),
+                        value = stringResource(R.string.ri25_growth_trend_val, prefix, delta, report.pairCount),
                         valueColor = trendColor
                     )
                 }
@@ -1101,7 +1110,7 @@ fun VoltageHysteresisCard(report: VoltageHysteresisReport) {
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CompareArrows,
+                        imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
                         contentDescription = null,
                         tint = color,
                         modifier = Modifier.size(20.dp)
@@ -1125,7 +1134,7 @@ fun VoltageHysteresisCard(report: VoltageHysteresisReport) {
                 report.meanHysteresisMv?.let { mv ->
                     KeyValueRow(
                         label = stringResource(R.string.hyst_mean_gap),
-                        value = "${mv.roundToInt()} mV (${report.pairedSocBins} SoC bins)",
+                        value = stringResource(R.string.hyst_mean_gap_val, mv.roundToInt(), report.pairedSocBins),
                         valueColor = color
                     )
                 }
@@ -1207,7 +1216,11 @@ fun ColdShutdownPeukertCard(
 
             KeyValueRow(
                 label = stringResource(R.string.peukert_shutdown_margin),
-                value = "${report.shutdownMarginMv} mV (sag -${report.predictedBurstSagMv} mV)",
+                value = stringResource(
+                    R.string.peukert_shutdown_margin_val,
+                    report.shutdownMarginMv,
+                    report.predictedBurstSagMv
+                ),
                 valueColor = riskColor
             )
             KeyValueRow(
@@ -1277,7 +1290,7 @@ fun WeeklyTrendComparisonCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ShowChart,
+                        imageVector = Icons.AutoMirrored.Rounded.ShowChart,
                         contentDescription = null,
                         tint = verdictColor,
                         modifier = Modifier.size(20.dp)
@@ -1526,9 +1539,8 @@ fun AdaptiveChargeTargetCard(
             advice.avgDailyUsagePercent?.let { avg ->
                 KeyValueRow(
                     label = stringResource(R.string.adaptive_cap_daily_usage),
-                    value = String.format(
-                        Locale.getDefault(),
-                        "%.0f%% avg / %.0f%% peak",
+                    value = stringResource(
+                        R.string.adaptive_cap_daily_usage_val,
                         avg,
                         advice.peakDailyUsagePercent ?: avg
                     )
@@ -1629,7 +1641,7 @@ fun ChargingEfficiencyCarbonCard(report: ChargingEfficiencyReport) {
                 )
                 KeyValueRow(
                     label = stringResource(R.string.charge_eff_annual_co2),
-                    value = String.format(Locale.getDefault(), "%.2f kg CO₂/yr", report.projectedAnnualCo2Kg)
+                    value = stringResource(R.string.charge_eff_annual_co2_val, report.projectedAnnualCo2Kg)
                 )
                 if (report.potentialAnnualCo2SavedGramsIfWired >= 50.0) {
                     Text(

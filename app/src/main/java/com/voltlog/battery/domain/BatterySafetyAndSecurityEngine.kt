@@ -159,6 +159,8 @@ object ChargerSafetyAnalyzer {
     private const val FLAP_WINDOW_MS = 15L * 60_000L
     private const val MIN_CC_CURRENT_MA = 500.0
     private const val MAX_CC_LEVEL_PCT = 78
+    private const val MAX_CC_SEGMENT_GAP_MS = 10L * 60_000L
+    private const val MIN_OSCILLATION_STEP_MA = 150.0
 
     fun analyze(
         samples: List<BatterySampleEntity>,
@@ -171,7 +173,16 @@ object ChargerSafetyAnalyzer {
 
         var overVoltageCount = 0
         var brownoutCount = 0
-        val ccCurrents = mutableListOf<Double>()
+
+        // Group CC-phase samples by (sessionId, plugType, isScreenOn) so switching between a
+        // 30W USB-PD brick and a 10W wireless pad (or turning the screen on/off) never creates
+        // false "current ripple" across different sessions or power regimes.
+        data class CcGroupKey(
+            val sessionId: Long,
+            val plugType: PlugType,
+            val isScreenOn: Boolean
+        )
+        val groupedCc = LinkedHashMap<CcGroupKey, MutableList<Pair<Long, Double>>>()
 
         for (s in chargingSamples) {
             if (s.voltageMv >= OVER_VOLTAGE_MV || s.health == BatteryHealthState.OVER_VOLTAGE) {
@@ -184,11 +195,34 @@ object ChargerSafetyAnalyzer {
             // Restrict ripple estimation to CC phase (< 78% SoC) and normal temp (< 39 C)
             // so intentional thermal throttling or CV taper is not mistaken for bad hardware.
             if (ma != null && s.levelPercent <= MAX_CC_LEVEL_PCT && s.temperatureC < 39.0) {
-                ccCurrents.add(ma)
+                val key = CcGroupKey(s.sessionId, s.plugType, s.isScreenOn)
+                groupedCc.getOrPut(key) { mutableListOf() }.add(s.timestampMs to ma)
             }
         }
 
-        val ripplePct = computeCurrentRippleCvPercent(ccCurrents)
+        val oscillatoryRipples = mutableListOf<Double>()
+        val steadyRipples = mutableListOf<Double>()
+        for (series in groupedCc.values) {
+            for (segment in splitContiguousSegments(series, MAX_CC_SEGMENT_GAP_MS)) {
+                if (segment.size < 5) continue
+                if (hasOscillatoryRipple(segment)) {
+                    computeCurrentRippleCvPercent(segment)?.let { oscillatoryRipples.add(it) }
+                } else {
+                    // Monotonic USB-PD PPS soft-start ramps or gentle tapers are not electrical
+                    // oscillation; measure residual jitter around the linear trend instead.
+                    computeDetrendedRipplePercent(segment)?.let { steadyRipples.add(it) }
+                }
+            }
+        }
+
+        val ripplePct = when {
+            oscillatoryRipples.isNotEmpty() -> oscillatoryRipples.maxOrNull()
+            steadyRipples.isNotEmpty() -> {
+                val sorted = steadyRipples.sorted()
+                sorted[sorted.size / 2]
+            }
+            else -> null
+        }
 
         // Detect connector micro-arcing disconnect loops: >= 3 short charging sessions (< 2 min) inside 15 min
         val shortChargeStarts = sessions
@@ -254,18 +288,49 @@ object ChargerSafetyAnalyzer {
     }
 
     fun isLiveBufferUnstable(liveBuffer: List<LiveBatteryReading>): Boolean {
-        val recent = liveBuffer.takeLast(8).filter {
-            it.mode == SessionMode.CHARGING && it.plugType != PlugType.NONE
-        }
+        val last = liveBuffer.lastOrNull() ?: return false
+        if (last.mode != SessionMode.CHARGING || last.plugType == PlugType.NONE) return false
+        val recent = liveBuffer
+            .takeLastWhile { it.mode == SessionMode.CHARGING && it.plugType == last.plugType }
+            .takeLast(8)
         if (recent.isEmpty()) return false
         if (recent.any { it.voltageMv >= OVER_VOLTAGE_MV || it.health == BatteryHealthState.OVER_VOLTAGE }) {
             return true
         }
-        val cc = recent.filter { it.levelPercent <= MAX_CC_LEVEL_PCT && it.temperatureC < 39.0 }
+        val cc = recent
+            .takeLastWhile { it.isScreenOn == last.isScreenOn }
+            .filter { it.levelPercent <= MAX_CC_LEVEL_PCT && it.temperatureC < 39.0 }
             .mapNotNull { it.currentNowMa?.takeIf { ma -> ma.isFinite() && ma >= 300.0 } }
         if (cc.size < 5) return false
+        if (!hasOscillatoryRipple(cc)) return false
         val cv = computeCurrentRippleCvPercent(cc) ?: return false
         return cv >= 38.0
+    }
+
+    /**
+     * Distinguishes true alternating electrical oscillation / contact jitter (`+ / - / +`) from
+     * one-way monotonic USB-PD PPS soft-start ramps (`500 -> 1500 -> 3000 -> 4500 mA`) or thermal
+     * step-downs by requiring at least [minReversals] meaningful direction reversals.
+     */
+    internal fun hasOscillatoryRipple(
+        currentsMa: List<Double>,
+        minStepMa: Double = MIN_OSCILLATION_STEP_MA,
+        minReversals: Int = 2
+    ): Boolean {
+        if (currentsMa.size < 4) return false
+        var prevDir = 0
+        var reversals = 0
+        for (i in 1 until currentsMa.size) {
+            val diff = currentsMa[i] - currentsMa[i - 1]
+            if (abs(diff) < minStepMa) continue
+            val dir = if (diff > 0.0) 1 else -1
+            if (prevDir != 0 && dir != prevDir) {
+                reversals++
+                if (reversals >= minReversals) return true
+            }
+            prevDir = dir
+        }
+        return false
     }
 
     internal fun computeCurrentRippleCvPercent(currentsMa: List<Double>): Double? {
@@ -275,6 +340,47 @@ object ChargerSafetyAnalyzer {
         val variance = currentsMa.sumOf { (it - mean).pow(2) } / currentsMa.size
         val sd = sqrt(variance.coerceAtLeast(0.0))
         return ((sd / mean) * 100.0).coerceIn(0.0, 200.0)
+    }
+
+    private fun computeDetrendedRipplePercent(currentsMa: List<Double>): Double? {
+        val n = currentsMa.size
+        if (n < 5) return null
+        val meanY = currentsMa.average()
+        if (!meanY.isFinite() || meanY < 200.0) return null
+        val meanX = (n - 1) / 2.0
+        var num = 0.0
+        var den = 0.0
+        for (i in 0 until n) {
+            val dx = i - meanX
+            num += dx * (currentsMa[i] - meanY)
+            den += dx * dx
+        }
+        val slope = if (den > 0.0) num / den else 0.0
+        val intercept = meanY - slope * meanX
+        val residualVar = currentsMa.indices.sumOf { i ->
+            val pred = intercept + slope * i
+            (currentsMa[i] - pred).pow(2)
+        } / n
+        val sd = sqrt(residualVar.coerceAtLeast(0.0))
+        return ((sd / meanY) * 100.0).coerceIn(0.0, 200.0)
+    }
+
+    private fun splitContiguousSegments(
+        series: List<Pair<Long, Double>>,
+        maxGapMs: Long
+    ): List<List<Double>> {
+        if (series.isEmpty()) return emptyList()
+        val result = mutableListOf<MutableList<Double>>()
+        var current = mutableListOf(series.first().second)
+        for (i in 1 until series.size) {
+            if (series[i].first - series[i - 1].first > maxGapMs) {
+                result.add(current)
+                current = mutableListOf()
+            }
+            current.add(series[i].second)
+        }
+        if (current.isNotEmpty()) result.add(current)
+        return result
     }
 }
 
@@ -306,18 +412,20 @@ data class UsbSecurityAuditReport(
 object UsbSecurityGuard {
 
     fun evaluateLive(reading: LiveBatteryReading?): UsbPortSecurityStatus {
-        if (reading == null || reading.plugType == PlugType.NONE) {
+        if (reading == null || reading.plugType == PlugType.NONE || reading.plugType == PlugType.WIRELESS) {
             return UsbPortSecurityStatus(
                 level = UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY,
-                plugType = PlugType.NONE,
+                plugType = reading?.plugType ?: PlugType.NONE,
                 connectedUsbCount = 0,
                 externalHidCount = 0
             )
         }
         val isDataCapablePort = reading.plugType == PlugType.USB || reading.plugType == PlugType.DOCK
+        val hasActiveHostOrHid = reading.usbConnectedHostOrDeviceCount > 0 || reading.externalHidInputCount > 0
+        // Trigger ACTIVE_HOST_OR_HID_ALERT on ANY wired charging port (including USB-C PD AC
+        // ports that perform a Data Role Swap / AOAP ChoiCeJacking attack).
         val level = when {
-            isDataCapablePort && (reading.usbConnectedHostOrDeviceCount > 0 || reading.externalHidInputCount > 0) ->
-                UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT
+            hasActiveHostOrHid -> UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT
             isDataCapablePort -> UsbSecurityLevel.USB_DATA_PORT_CAUTION
             else -> UsbSecurityLevel.SAFE_UNPLUGGED_OR_POWER_ONLY
         }
@@ -486,16 +594,28 @@ object ThermalTrapAnalyzer {
             if (tempC < HOT_TEMP_C) continue
             hotCount++
 
-            val amps = abs(s.currentNowMa ?: 0.0) / 1000.0
-            val jouleMw = (amps * amps * riOhms) * 1000.0
-            if (jouleMw.isFinite()) {
+            val powerW = resolveAbsPowerW(s)
+            val amps = s.currentNowMa?.takeIf { it.isFinite() }?.let { abs(it) / 1000.0 }
+            val jouleMw = amps?.let { (it * it * riOhms) * 1000.0 }?.takeIf { it.isFinite() }
+            if (jouleMw != null) {
                 jouleListMw.add(jouleMw)
             }
 
-            val powerW = abs(s.powerW ?: (amps * (s.voltageMv / 1000.0)))
+            // Require a known electrical load measurement so devices without current/power HAL
+            // sensors are never falsely diagnosed as an external heat trap under heavy load.
+            val effectiveJouleMw = jouleMw ?: if (powerW != null && s.voltageMv > 0) {
+                val estA = powerW / (s.voltageMv / 1000.0)
+                estA * estA * riOhms * 1000.0
+            } else {
+                null
+            }
+
             // Hot battery (>= 39C) while total electrical load is low (< 2W) & Joule heating < 120mW
             // signals external / trapped ambient heat (pillow, blanket, car dash, direct sun, thick case).
-            if (tempC >= EXTERNAL_TRAP_TEMP_C && powerW <= LOW_ELECTRICAL_LOAD_W && jouleMw <= 120.0) {
+            if (tempC >= EXTERNAL_TRAP_TEMP_C &&
+                powerW != null && powerW <= LOW_ELECTRICAL_LOAD_W &&
+                effectiveJouleMw != null && effectiveJouleMw <= 120.0
+            ) {
                 val dtMs = if (i + 1 < sorted.size) {
                     (sorted[i + 1].timestampMs - s.timestampMs).coerceIn(1_000L, MAX_INTERVAL_MS)
                 } else {
@@ -510,15 +630,15 @@ object ThermalTrapAnalyzer {
         var idx = 0
         while (idx < sorted.size - 1) {
             val start = sorted[idx]
-            val startLoadW = abs(start.powerW ?: 0.0)
-            if (start.temperatureC >= HOT_TEMP_C && startLoadW <= COOLING_MAX_LOAD_W) {
+            val startLoadW = resolveAbsPowerW(start)
+            if (start.temperatureC >= HOT_TEMP_C && startLoadW != null && startLoadW <= COOLING_MAX_LOAD_W) {
                 var endIdx = idx + 1
                 while (endIdx < sorted.size) {
                     val cur = sorted[endIdx]
                     val dtFromPrev = cur.timestampMs - sorted[endIdx - 1].timestampMs
                     val totalDt = cur.timestampMs - start.timestampMs
-                    val curLoad = abs(cur.powerW ?: 0.0)
-                    if (dtFromPrev > MAX_INTERVAL_MS || curLoad > COOLING_MAX_LOAD_W || totalDt > 20L * 60_000L) {
+                    val curLoad = resolveAbsPowerW(cur)
+                    if (dtFromPrev > MAX_INTERVAL_MS || curLoad == null || curLoad > COOLING_MAX_LOAD_W || totalDt > 20L * 60_000L) {
                         break
                     }
                     endIdx++
@@ -526,8 +646,10 @@ object ThermalTrapAnalyzer {
                 val last = sorted[endIdx - 1]
                 val durMin = (last.timestampMs - start.timestampMs) / 60_000.0
                 val dropC = start.temperatureC - last.temperatureC
-                if (durMin >= 2.0 && dropC >= 0.3) {
-                    coolingRates.add((dropC / durMin).coerceIn(0.0, 5.0))
+                // Capture both active cooling (>= 0.3C over >= 2 min) AND stagnant/insulated heat
+                // (>= 4 min at low load with negligible drop) so slow cooling isn't silently dropped.
+                if ((durMin >= 2.0 && dropC >= 0.3) || (durMin >= 4.0 && dropC >= -0.5)) {
+                    coolingRates.add((dropC.coerceAtLeast(0.0) / durMin).coerceIn(0.0, 5.0))
                 }
                 idx = endIdx
             } else {
@@ -543,7 +665,8 @@ object ThermalTrapAnalyzer {
             hotCount == 0 -> ThermalDissipationStatus.INSUFFICIENT_DATA
             trapMin >= 5 -> ThermalDissipationStatus.EXTERNAL_HEAT_TRAP
             avgCooling != null && avgCooling < 0.25 -> ThermalDissipationStatus.INSULATED_SLOW_COOLING
-            else -> ThermalDissipationStatus.GOOD_COOLING
+            avgCooling != null -> ThermalDissipationStatus.GOOD_COOLING
+            else -> ThermalDissipationStatus.INSUFFICIENT_DATA
         }
 
         return ThermalTrapReport(
@@ -554,6 +677,14 @@ object ThermalTrapAnalyzer {
             coolingEpisodeCount = coolingRates.size,
             hotSampleCount = hotCount
         )
+    }
+
+    private fun resolveAbsPowerW(s: BatterySampleEntity): Double? {
+        val explicit = s.powerW?.takeIf { it.isFinite() }?.let { abs(it) }
+        if (explicit != null) return explicit
+        val ma = s.currentNowMa?.takeIf { it.isFinite() } ?: return null
+        if (s.voltageMv <= 0) return null
+        return (abs(ma) / 1000.0) * (s.voltageMv / 1000.0)
     }
 }
 
@@ -682,7 +813,7 @@ data class BatterySafetyShieldReport(
 
 object BatterySafetyShieldAnalyzer {
 
-    private const val TOTAL_SAFETY_CHECKS = 6
+    private const val TOTAL_SAFETY_CHECKS = 8
 
     fun evaluate(
         liveReading: LiveBatteryReading?,
@@ -697,7 +828,6 @@ object BatterySafetyShieldAnalyzer {
     ): BatterySafetyShieldReport {
         val flags = mutableListOf<SafetyFlagType>()
         var penalty = 0
-        var passed = TOTAL_SAFETY_CHECKS
 
         // 1. Hardware HAL health fault
         val halHealth = liveReading?.health
@@ -707,7 +837,6 @@ object BatterySafetyShieldAnalyzer {
         if (halFault) {
             flags.add(SafetyFlagType.HARDWARE_HEALTH_FAULT)
             penalty += 35
-            passed--
         }
 
         // 2. Thermal runaway precursor (UL 2054 slope / extreme peak >= 45 C)
@@ -717,14 +846,12 @@ object BatterySafetyShieldAnalyzer {
         if (rapidHeat || extremePeak) {
             flags.add(SafetyFlagType.THERMAL_RUNAWAY_PRECURSOR)
             penalty += if (extremePeak && rapidHeat) 32 else 18
-            passed--
         }
 
         // 3. Internal micro-short / abnormal self-discharge
         if (microShort != null && microShort.risk == MicroShortRisk.SUSPECTED_SELF_DISCHARGE) {
             flags.add(SafetyFlagType.MICRO_SHORT_SUSPECTED)
             penalty += 22
-            passed--
         } else if (microShort != null && microShort.risk == MicroShortRisk.WATCH) {
             penalty += 7
         }
@@ -733,34 +860,33 @@ object BatterySafetyShieldAnalyzer {
         if (chargerSafety != null && (chargerSafety.grade == ChargerSafetyGrade.D || chargerSafety.grade == ChargerSafetyGrade.F || chargerSafety.isLiveUnstable)) {
             flags.add(SafetyFlagType.UNSTABLE_CHARGER_OR_CABLE)
             penalty += if (chargerSafety.grade == ChargerSafetyGrade.F) 25 else 15
-            passed--
         }
 
         // 5. Deep-discharge copper dissolution risk
         if (copperGuard != null && (copperGuard.risk == CopperDissolutionRisk.HIGH || copperGuard.risk == CopperDissolutionRisk.MODERATE)) {
             flags.add(SafetyFlagType.COPPER_DISSOLUTION_DEEP_DISCHARGE)
             penalty += if (copperGuard.risk == CopperDissolutionRisk.HIGH) 18 else 10
-            passed--
         }
 
-        // 6. Thermal trap / swelling / USB port security
-        var check6Failed = false
+        // 6. External thermal trap / pillow-charging hazard
         if (thermalTrap != null && thermalTrap.status == ThermalDissipationStatus.EXTERNAL_HEAT_TRAP) {
             flags.add(SafetyFlagType.EXTERNAL_THERMAL_TRAP)
             penalty += 14
-            check6Failed = true
         }
+
+        // 7. Battery swelling / pillowing precursor
         if (swelling != null && (swelling.riskLevel == SwellingRiskLevel.HIGH_INSPECT || swelling.riskLevel == SwellingRiskLevel.CRITICAL_STOP_USING)) {
             flags.add(SafetyFlagType.SWELLING_PRECURSOR)
             penalty += if (swelling.riskLevel == SwellingRiskLevel.CRITICAL_STOP_USING) 40 else 18
-            check6Failed = true
         }
+
+        // 8. Active USB Host / external HID cyber-physical risk
         if (usbAudit != null && usbAudit.liveStatus.level == UsbSecurityLevel.ACTIVE_HOST_OR_HID_ALERT) {
             flags.add(SafetyFlagType.USB_PUBLIC_PORT_RISK)
             penalty += 15
-            check6Failed = true
         }
-        if (check6Failed) passed--
+
+        val passed = (TOTAL_SAFETY_CHECKS - flags.size).coerceIn(0, TOTAL_SAFETY_CHECKS)
 
         val score = (100 - penalty).coerceIn(0, 100)
         val riskLevel = when {

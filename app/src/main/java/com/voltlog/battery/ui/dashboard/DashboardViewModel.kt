@@ -259,9 +259,21 @@ class DashboardViewModel(
             val blendedSotBurn = sot?.takeIf { it.totalDurationMs >= 15L * 60_000L && it.usedPercent >= 2 }
                 ?.let { it.usedPercent.toDouble() / (it.totalDurationMs / 3_600_000.0) }
                 ?.takeIf { it.isFinite() && it >= 0.3 }
+            // When total unplugged duration is still <15 min, convert screen-on-only drain into
+            // a realistic mixed all-day burn estimate (~35% active duty cycle) so newly unplugged
+            // devices don't falsely panic as "Over Budget" at 95% battery.
+            val estimatedMixedFromSot = sot?.avgScreenOnDrainPctPerHour
+                ?.takeIf { it.isFinite() && it >= 1.0 }
+                ?.let { (it * 0.35).coerceIn(2.0, 10.0) }
+            val estimatedMixedFromLive = base.liveRatePercentPerHour
+                ?.takeIf { it < -0.2 }
+                ?.let { rate ->
+                    val absRate = abs(rate)
+                    if (liveReading.isScreenOn) (absRate * 0.35).coerceIn(2.0, 10.0) else absRate.coerceIn(0.4, 8.0)
+                }
             val observedBurn = blendedSotBurn
-                ?: sot?.avgScreenOnDrainPctPerHour?.takeIf { it.isFinite() && it >= 0.3 }
-                ?: base.liveRatePercentPerHour?.takeIf { it < -0.2 }?.let { abs(it) }
+                ?: estimatedMixedFromSot
+                ?: estimatedMixedFromLive
             DailyBudgetTracker.compute(
                 currentLevelPercent = liveReading.levelPercent,
                 isPluggedOrCharging = liveReading.plugType != com.voltlog.battery.data.model.PlugType.NONE,

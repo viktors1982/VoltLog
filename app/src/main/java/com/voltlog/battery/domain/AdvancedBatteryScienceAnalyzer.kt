@@ -50,8 +50,9 @@ object DifferentialVoltageAnalyzer {
         val designMah = designCapacityMah.coerceAtLeast(500).toDouble()
         val riOhms = (internalResistanceMilliohms?.takeIf { it.isFinite() && it in 20.0..800.0 } ?: 100.0) / 1000.0
 
-        // Prefer low-to-moderate C-rate charging samples (<= 0.65C) where dV/dQ plateaus are cleanest
-        val charging = samples
+        // Prefer low-to-moderate C-rate charging samples (<= 0.75C) where dV/dQ plateaus are cleanest,
+        // and fall back to IR-compensated fast-charging samples (<= 1.40C) for modern 30W-45W PD phones.
+        val lowCCharging = samples
             .filter {
                 it.mode == SessionMode.CHARGING &&
                     it.voltageMv in 3_200..4_600 &&
@@ -60,16 +61,64 @@ object DifferentialVoltageAnalyzer {
             }
             .sortedBy { it.timestampMs }
 
-        if (charging.size < 6) {
+        var chosenSamples = lowCCharging
+        var smoothed = buildSmoothedDvDqCurve(lowCCharging, riOhms)
+
+        if (smoothed.size < 3) {
+            val wideCharging = samples
+                .filter {
+                    it.mode == SessionMode.CHARGING &&
+                        it.voltageMv in 3_200..4_600 &&
+                        it.chargeCounterUah != null && it.chargeCounterUah > 0L &&
+                        (it.currentNowMa == null || (it.currentNowMa > 50.0 && it.currentNowMa / designMah <= 1.40))
+                }
+                .sortedBy { it.timestampMs }
+            if (wideCharging.size > lowCCharging.size) {
+                val wideSmoothed = buildSmoothedDvDqCurve(wideCharging, riOhms)
+                if (wideSmoothed.size > smoothed.size) {
+                    chosenSamples = wideCharging
+                    smoothed = wideSmoothed
+                }
+            }
+        }
+
+        if (chosenSamples.size < 6 || smoothed.isEmpty()) {
             return DifferentialVoltageReport(
                 points = emptyList(),
                 primaryPeakSocPercent = null,
                 primaryPeakDvDq = null,
                 degradationMode = DegradationMode.INSUFFICIENT_DATA,
-                evaluatedSamples = charging.size
+                evaluatedSamples = chosenSamples.size
             )
         }
 
+        val midRangePeak = smoothed
+            .filter { it.capacityPercent in 20..85 }
+            .maxByOrNull { it.dvDqMvPer100Mah }
+            ?: smoothed.maxByOrNull { it.dvDqMvPer100Mah }
+
+        val mode = classifyDegradationMode(
+            hasCurve = smoothed.size >= 3,
+            peakDvDq = midRangePeak?.dvDqMvPer100Mah,
+            internalResistanceMilliohms = internalResistanceMilliohms,
+            calendarAging = calendarAging,
+            socWindow = socWindow
+        )
+
+        return DifferentialVoltageReport(
+            points = smoothed,
+            primaryPeakSocPercent = midRangePeak?.capacityPercent,
+            primaryPeakDvDq = midRangePeak?.dvDqMvPer100Mah,
+            degradationMode = mode,
+            evaluatedSamples = chosenSamples.size
+        )
+    }
+
+    private fun buildSmoothedDvDqCurve(
+        charging: List<BatterySampleEntity>,
+        riOhms: Double
+    ): List<DvDqPoint> {
+        if (charging.size < 6) return emptyList()
         val binValues = LinkedHashMap<Int, MutableList<Double>>()
         var anchor = charging.first()
         for (i in 1 until charging.size) {
@@ -100,31 +149,10 @@ object DifferentialVoltageAnalyzer {
             .map { (soc, vals) -> DvDqPoint(soc, vals.average()) }
 
         // 3-point moving average smoothing
-        val smoothed = rawPoints.mapIndexed { idx, p ->
+        return rawPoints.mapIndexed { idx, p ->
             val window = rawPoints.subList(maxOf(0, idx - 1), minOf(rawPoints.size, idx + 2))
             DvDqPoint(p.capacityPercent, window.map { it.dvDqMvPer100Mah }.average())
         }
-
-        val midRangePeak = smoothed
-            .filter { it.capacityPercent in 20..85 }
-            .maxByOrNull { it.dvDqMvPer100Mah }
-            ?: smoothed.maxByOrNull { it.dvDqMvPer100Mah }
-
-        val mode = classifyDegradationMode(
-            hasCurve = smoothed.size >= 3,
-            peakDvDq = midRangePeak?.dvDqMvPer100Mah,
-            internalResistanceMilliohms = internalResistanceMilliohms,
-            calendarAging = calendarAging,
-            socWindow = socWindow
-        )
-
-        return DifferentialVoltageReport(
-            points = smoothed,
-            primaryPeakSocPercent = midRangePeak?.capacityPercent,
-            primaryPeakDvDq = midRangePeak?.dvDqMvPer100Mah,
-            degradationMode = mode,
-            evaluatedSamples = charging.size
-        )
     }
 
     private fun classifyDegradationMode(
@@ -443,14 +471,13 @@ object ColdShutdownAndPeukertAnalyzer {
         val rAtTemp = TempCompensatedResistanceAnalyzer.predictResistanceAtTemp(r25, tempC)
         val sagMv = (PEAK_BURST_AMPS * rAtTemp).roundToInt()
 
-        // Strip current resting IR drop to estimate true loaded voltage under a 2.5 A spike
-        val currentLoadA = if (reading.currentNowMa != null && reading.currentNowMa < 0.0) {
-            abs(reading.currentNowMa) / 1000.0
-        } else {
-            0.0
-        }
-        val extraBurstA = (PEAK_BURST_AMPS - currentLoadA).coerceAtLeast(0.0)
-        val burstTerminalMv = reading.voltageMv - (extraBurstA * rAtTemp).roundToInt()
+        // Strip current IR shift (both discharge sag and charging voltage inflation) to recover
+        // true OCV before projecting a 2.5 A burst load against the 3.30 V PMIC cutoff.
+        val signedCurrentA = ((reading.currentNowMa?.takeIf { it.isFinite() } ?: 0.0) / 1000.0)
+            .coerceIn(-6.0, 6.0)
+        val ocvApproxMv = (reading.voltageMv - (signedCurrentA * rAtTemp).roundToInt())
+            .coerceIn(2_500, 4_600)
+        val burstTerminalMv = minOf(reading.voltageMv, ocvApproxMv - sagMv)
         val marginMv = burstTerminalMv - PMIC_CUTOFF_MV
 
         val liveRisk = when {
@@ -461,7 +488,6 @@ object ColdShutdownAndPeukertAnalyzer {
 
         // Forecast 0 °C cold-weather risk at the user's current SoC
         val rAtZeroC = TempCompensatedResistanceAnalyzer.predictResistanceAtTemp(r25, 0.0)
-        val ocvApproxMv = reading.voltageMv + (currentLoadA * rAtTemp).roundToInt()
         val coldBurstMarginMv = ocvApproxMv - (PEAK_BURST_AMPS * rAtZeroC).roundToInt() - PMIC_CUTOFF_MV
         val coldRisk = when {
             coldBurstMarginMv <= 150 -> ShutdownRiskLevel.HIGH_SHUTDOWN_RISK

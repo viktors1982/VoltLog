@@ -1117,10 +1117,20 @@
 
     <string name="opt_rec_unstable_charger_title">Inspect unstable charger or USB-C cable</string>
     <string name="opt_rec_unstable_charger_desc">Detected %1$.0f%% charging current ripple and %2$d disconnect-flap loop(s). Test with another cable.</string>
+    <string name="opt_rec_unstable_charger_voltage_desc">Over-voltage or plugged voltage brownout events detected while charging. Test with another USB-C cable or adapter.</string>
     <string name="opt_rec_copper_title">Avoid deep low-voltage discharges</string>
     <string name="opt_rec_copper_desc">Cell reached %1$d mV. Recharging above 15–20%% protects the anode from copper dissolution.</string>
     <string name="opt_rec_micro_short_title">Review abnormal deep-sleep self-discharge</string>
     <string name="opt_rec_micro_short_desc">Median drain was %1$.2f%%/h even with ≥85%% CPU Deep Sleep. Open Safety Shield to inspect.</string>
     <string name="opt_rec_thermal_trap_title">Avoid insulated / pillow heat traps</string>
     <string name="opt_rec_thermal_trap_desc">Logged %1$d min of high temperature under low load. Charge on a hard, ventilated surface.</string>
+    <string name="opt_rec_thermal_slow_cooling_desc">Battery cooled slowly after load (%1$s). Remove thick insulated cases or improve airflow when charging.</string>
+
+    <string name="ri25_growth_trend_val">%1$s%2$.1f%% (%3$d pts)</string>
+    <string name="hyst_mean_gap_val">%1$d mV (%2$d SoC bins)</string>
+    <string name="peukert_shutdown_margin_val">%1$d mV (sag -%2$d mV)</string>
+    <string name="adaptive_cap_daily_usage_val">%1$.0f%% avg / %2$.0f%% peak</string>
+    <string name="charge_eff_annual_co2_val">%1$.2f kg CO₂/yr</string>
+    <string name="opt_sim_daily_mah_val">%1$d mAh/day</string>
+    <string name="opt_sim_annual_cycles_val">%1$.0f / yr</string>
 </resources>

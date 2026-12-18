@@ -409,9 +409,11 @@ class SettingsViewModel(
                 val settings = settingsRepository.getCurrentSettings()
                 val nowMs = System.currentTimeMillis()
                 val since7d = nowMs - (7L * 24L * 3_600_000L)
+                val since15d = nowMs - (15L * 24L * 3_600_000L)
                 val chargingSessions = batteryRepository.observeChargingSessions(limit = 500).first()
                 val idleSessions = batteryRepository.observeRecentCompletedIdleSessions(limit = 30).first()
-                val recentSessions = batteryRepository.observeSessionsSince(since7d).first()
+                val sessions14d = batteryRepository.observeSessionsSince(since15d).first()
+                val recentSessions = sessions14d.filter { it.endTimeMs >= since7d }
                 val samples = batteryRepository.getSamplesWindowChronological(sinceMs = since7d, limit = 15_000)
                 val live = batteryRepository.liveReading.value
                 val priv = withContext(Dispatchers.IO) {
@@ -445,6 +447,7 @@ class SettingsViewModel(
                     val dvDq = com.voltlog.battery.domain.DifferentialVoltageAnalyzer.analyze(samples, settings.designCapacityMah, effRi, cal, soc)
                     val hyst = com.voltlog.battery.domain.VoltageHysteresisAnalyzer.analyze(samples, effRi)
                     val coldShutdown = com.voltlog.battery.domain.ColdShutdownAndPeukertAnalyzer.analyze(live, settings.designCapacityMah, effRi)
+                    val weeklyTrend = com.voltlog.battery.domain.LongitudinalTrendAnalyzer.analyze(sessions14d, settings.designCapacityMah, nowMs)
                     val chargeEff = com.voltlog.battery.domain.ChargingEfficiencyAndCarbonAnalyzer.analyze(recentSessions, settings.designCapacityMah, 7.0)
                     val safetyShield = com.voltlog.battery.domain.BatterySafetyShieldAnalyzer.evaluate(
                         liveReading = live,
@@ -500,6 +503,7 @@ class SettingsViewModel(
                             tempCompResistance = tempCompIr,
                             hysteresisReport = hyst,
                             coldShutdown = coldShutdown,
+                            weeklyTrend = weeklyTrend,
                             chargingEfficiency = chargeEff,
                             redactDeviceInfo = settings.redactDeviceInReports
                         )
